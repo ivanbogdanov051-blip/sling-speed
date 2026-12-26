@@ -53,11 +53,12 @@ const Net = {
       // Reconcile: compare with where we predicted we would be at the acknowledged input
       const h = game.hist, k = h.findIndex(q => q.n === m.ack); if (k < 0) return;
       const ex = srv.x - h[k].x, ey = srv.y - h[k].y, evx = srv.vx - h[k].vx, evy = srv.vy - h[k].vy, far = hyp(ex, ey) > 190;
-      const g = far ? 1 : hyp(ex, ey) < 3 ? 0 : .22, gv = far || hyp(evx, evy) > 240 ? 1 : .12;
+      let g = far ? 1 : hyp(ex, ey) < 3 ? 0 : .22; const gv = far || hyp(evx, evy) > 240 ? 1 : .12;
+      // A wall in between, for example you are under a platform and really stand on it: after a few tries jump to the right place
+      if (!far && w.hits(o.x + ex * g, o.y + ey * g, p.s - 2)) { if (hyp(ex, ey) > 24 && ++game.stuck > 8) { p.x = srv.x; p.y = srv.y; p.vx = srv.vx; p.vy = srv.vy; h.length = 0; game.stuck = 0; return; } g = 0; } else game.stuck = 0;
       p.x = o.x + ex * g; p.y = o.y + ey * g; p.vx += evx * gv; p.vy += evy * gv;
       for (let q = k; q < h.length; q++) { h[q].x += ex * g; h[q].y += ey * g; h[q].vx += evx * gv; h[q].vy += evy * gv; }
       h.splice(0, k);
-      if (!far && w.hits(p.x, p.y, p.s - 2)) { p.x = o.x; p.y = o.y; }
     });
     const sync = (list, rows, make, set) => {
       const old = new Map(list.map(q => [q.id, q]));

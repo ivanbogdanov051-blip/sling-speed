@@ -4,7 +4,7 @@ const KOS = 5, UP_EVERY = 60, UP_GAP = 8, PICK_TIME = 25; // UP_GAP: shortest ti
 const isOnline = () => game.role === 'host' || game.role === 'guest';
 
 const game = {
-  w: null, me: 0, role: null, phase: 'menu', cfg: null, nextUp: UP_EVERY, lastUp: 0, r: null, bots: [], hist: [], seq: 0, lastAct: 0, evq: [], ack: 0, snapT: 0, inT: 0, paused: false, pend: null, slings: 0, fpsT: 0, fps: 16, hold: '', got: 0, acts: 0, round: 0, last: null,
+  w: null, me: 0, role: null, phase: 'menu', cfg: null, nextUp: UP_EVERY, lastUp: 0, r: null, bots: [], hist: [], seq: 0, lastAct: 0, evq: [], ack: 0, snapT: 0, inT: 0, paused: false, pend: null, slings: 0, fpsT: 0, fps: 16, hold: '', got: 0, acts: 0, round: 0, last: null, stuck: 0,
 
   boot() {
     Store.load(); this.r = new Renderer($('cv')); UI.init(); this.applySettings(); Fx.onBoss = n => UI.banner(n, 2300);
@@ -32,7 +32,7 @@ const game = {
     this.role = null; Net.close(); this.begin(cfg, [{ name: Store.d.name, skin: Store.d.skin }].concat(cfg.who === 'bot' ? [{ name: pick(BOT_NAMES), skin: (Store.d.skin + randi(1, 7)) % 8, bot: true }] : []), 0);
   },
   begin(cfg, who, me) {
-    if (TOUCH) nav(() => { if (!history.state?.g) history.pushState({ g: 1 }, ''); }); this.setHold(''); this.got = this.acts = 0; UI.closeDialog(); UI.pickHide(); $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = true; this.cfg = cfg; this.me = Fx.me = me; Fx.clear(); Fx.silent = false; Fx.red = 0;
+    if (TOUCH) nav(() => { if (!history.state?.g) history.pushState({ g: 1 }, ''); }); this.setHold(''); this.got = this.acts = this.stuck = 0; UI.closeDialog(); UI.pickHide(); $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = true; this.cfg = cfg; this.me = Fx.me = me; Fx.clear(); Fx.silent = false; Fx.red = 0;
     const guest = this.role === 'guest', w = this.w = new World(getMap(cfg.map), { mode: cfg.mode, diff: cfg.diff, solo: !isOnline() && who.length === 1, remote: guest });
     who.forEach((o, i) => { const p = makePlayer(i, { name: String(o.name || 'Friend').slice(0, 14), skin: SKINS[o.skin] ? o.skin : 1, team: cfg.mode === 'duel' ? i : 0 }); if (o.bot && !guest) p.ai = new Bot(p, cfg.mode === 'duel' ? cfg.diff : 2); w.addPlayer(p); });
     this.nextUp = UP_EVERY; this.lastUp = 0; this.hist = []; this.seq = this.ack = this.lastAct = 0; this.evq = []; this.paused = false; this.pend = null; this.slings = 0; UI.slotEls = []; Input.reset(); this.r.setWorld(w); Snd.music(true, w.map.theme);
