@@ -1,12 +1,12 @@
 'use strict';
 // Online play over PeerJS (WebRTC). The host runs the whole simulation and streams snapshots.
 // The guest predicts its own square locally so slinging feels instant, then blends in corrections.
-const NET_PREFIX = 'slingspeed-1-';
-const PF = ['x', 'y', 'vx', 'vy', 's', 'hp', 'maxhp', 'bar', 'slings', 'maxSlings', 'shT', 'shCd', 'shMax', 'shN', 'shCap', 'inv', 'dashT', 'giantT', 'ghostT', 'flyT', 'overT', 'freeT', 'focus', 'ch', 'ax', 'ay', 'pw', 'over', 'ground', 'dead', 'down', 'rev', 'respT', 'score', 'kos', 'kills', 'deaths', 'combo', 'comboT', 'souls', 'volt', 'phoenix', 'nextOver', 'megaT', 'slamT', 'liq', 'wallN', 'bestV'];
+const NET_PREFIX = 'slingspeed-2-'; // raise the number whenever the message format changes
+const PF = ['x', 'y', 'vx', 'vy', 's', 'hp', 'maxhp', 'bar', 'slings', 'maxSlings', 'shT', 'shCd', 'shMax', 'shN', 'shCap', 'inv', 'dashT', 'giantT', 'ghostT', 'flyT', 'overT', 'freeT', 'focus', 'ch', 'ax', 'ay', 'pw', 'over', 'ground', 'dead', 'down', 'rev', 'respT', 'score', 'kos', 'kills', 'deaths', 'combo', 'comboT', 'souls', 'volt', 'phoenix', 'nextOver', 'megaT', 'slamT', 'liq', 'wallN', 'bestV', 'spinT', 'rockT', 'bumpT', 'bones'];
 const BOOLS = new Set(['ch', 'ground', 'dead', 'down', 'nextOver']);
 const PREDICTED = new Set(['x', 'y', 'vx', 'vy', 'ch', 'ax', 'ay', 'pw', 'over', 'focus', 'ground', 'liq']);
-const AFTER_ACK = new Set(['slings', 'dashT', 'slamT', 'megaT', 'nextOver']);
-const ETYPES = Object.keys(ENEMY), STK = ['frz', 'burn', 'acid', 'slow', 'bub', 'flo', 'stun'];
+const AFTER_ACK = new Set(['slings', 'spinT', 'rockT', 'bumpT', 'dashT', 'slamT', 'megaT', 'nextOver']);
+const ETYPES = Object.keys(ENEMY), STK = ['frz', 'burn', 'acid', 'slow', 'bub', 'flo', 'stun', 'gold'];
 const ZF = ['id', 'k', 'x', 'y', 'r', 'life', 'max', 'a', 'x2', 'y2', 'team', 'n', 'blue', 'vx', 'vy', 'follow', 'burn', 'age'];
 const JF = ['id', 'k', 'x', 'y', 'vx', 'vy', 'r', 'team', 'age'];
 const num = v => typeof v === 'number' ? r2(v) : v === true ? 1 : v === false || v == null ? 0 : v;
@@ -54,7 +54,7 @@ const Net = {
     const m = {
       k: 's', ack, t: r2(w.t), tt: r2(w.tt), c: r2(w.clock), st: r2(Math.max(0, w.stopT)),
       p: w.players.map(p => [PF.map(f => num(p[f])), STK.map(k => r1(Math.max(0, p.st[k]))), p.abil.map(a => [a.id, r1(a.cd), a.n]), r1(p.cx), r1(p.cy)]),
-      e: w.enemies.slice(0, 48).map(e => [e.id, ETYPES.indexOf(e.type), Math.round(e.x), Math.round(e.y), Math.round(e.vx), Math.round(e.vy), Math.round(e.hp), Math.round(e.maxhp), e.face, r2(e.tele), r1(e.pile), r1(e.spawnT), STK.reduce((b, k, i) => b | (e.st[k] > 0 ? 1 << i : 0), 0), e.team, e.flash > 0 ? 1 : 0]),
+      e: w.enemies.slice(0, 48).map(e => [e.id, ETYPES.indexOf(e.type), Math.round(e.x), Math.round(e.y), Math.round(e.vx), Math.round(e.vy), Math.round(e.hp), Math.round(e.maxhp), e.face, r2(e.tele), r1(e.pile), r1(e.spawnT), STK.reduce((b, k, i) => b | (e.st[k] > 0 ? 1 << i : 0), 0), e.team, (e.flash > 0 ? 1 : 0) | (e.mark ? 2 : 0), Math.round(e.s)]),
       j: w.projs.slice(0, 70).map(j => JF.map(f => num(j[f]))),
       z: w.zones.slice(0, 40).map(z => ZF.map(f => num(z[f])).concat(z.src ? z.src.i : -1)),
       k2: w.picks.map(k => [k.id, k.k, Math.round(k.x), Math.round(k.y), r1(k.life)]),
@@ -95,7 +95,7 @@ const Net = {
     };
     const pos = (q, x, y, fresh) => { q.tx = x; q.ty = y; if (fresh || hyp(q.x - x, q.y - y) > 240) { q.x = x; q.y = y; } };
     w.enemies = sync(w.enemies, m.e.filter(a => ETYPES[a[1]]), a => { const t = ETYPES[a[1]], D = ENEMY[t]; return { id: a[0], type: t, fam: D.fam, boss: D.boss || 0, s: D.s, m: D.m, st: {}, anim: 0 }; },
-      (e, a, f) => { pos(e, a[2], a[3], f); e.vx = a[4]; e.vy = a[5]; e.hp = a[6]; e.maxhp = a[7]; e.face = a[8]; e.tele = a[9]; e.pile = a[10]; e.spawnT = a[11]; STK.forEach((k, i) => { e.st[k] = a[12] >> i & 1; }); e.team = a[13]; e.flash = a[14] ? .1 : 0; });
+      (e, a, f) => { pos(e, a[2], a[3], f); e.vx = a[4]; e.vy = a[5]; e.hp = a[6]; e.maxhp = a[7]; e.face = a[8]; e.tele = a[9]; e.pile = a[10]; e.spawnT = a[11]; STK.forEach((k, i) => { e.st[k] = a[12] >> i & 1; }); e.team = a[13]; e.flash = a[14] & 1 ? .1 : 0; e.mark = a[14] >> 1; e.s = a[15]; });
     w.projs = sync(w.projs, m.j, () => ({}), (q, a, f) => { JF.forEach((k, i) => { if (k !== 'x' && k !== 'y') q[k] = a[i]; }); pos(q, a[2], a[3], f); });
     w.zones = sync(w.zones, m.z, () => ({}), (q, a, f) => { ZF.forEach((k, i) => { if (k !== 'x' && k !== 'y') q[k] = a[i]; }); q.src = w.players[a[ZF.length]] || null; pos(q, a[2], a[3], f); });
     w.picks = sync(w.picks, m.k2, () => ({ age: 1 }), (q, a, f) => { q.id = a[0]; q.k = POWER[a[1]] ? a[1] : 'heart'; pos(q, a[2], a[3], f); q.life = a[4]; });
@@ -106,7 +106,7 @@ const Net = {
   coast(w, d, me) {
     const go = q => { if (q.tx === undefined) return; q.tx += (q.vx || 0) * d; q.ty += (q.vy || 0) * d; q.x = damp(q.x + (q.vx || 0) * d, q.tx, 16, d); q.y = damp(q.y + (q.vy || 0) * d, q.ty, 16, d); };
     w.enemies.forEach(go); w.projs.forEach(q => { go(q); q.age += d; });
-    w.zones.forEach(z => { if (z.follow === 1 && z.src) { z.x = z.src.x; z.y = z.src.y; if (z.k === 'halo') z.a += 7 * d; } else go(z); z.life -= d; z.age += d; });
+    w.zones.forEach(z => { if (z.follow === 1 && z.src) { z.x = z.src.x; z.y = z.src.y; z.a += ({ halo: 7, wheel: 2.8, spin: 16 }[z.k] || 0) * d; } else go(z); z.life -= d; z.age += d; });
     w.picks.forEach(q => { q.x = damp(q.x, q.tx, 14, d); q.y = damp(q.y, q.ty, 14, d); });
     w.players.forEach((p, i) => { if (i !== me) go(p); });
   },

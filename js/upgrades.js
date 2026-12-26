@@ -1,9 +1,10 @@
 'use strict';
-// 1000 upgrades =
-//   90 core upgrades        (rewrite how slinging, walls, shields, hits work; many need a parent)
-//   22 abilities + 88 evolutions of them
-//   400 reactions           (20 triggers x 20 effects, e.g. "wall bounce" -> "black hole")
-//   400 reaction evolutions (only offered once you own that exact reaction)
+// 1500 upgrades =
+//   120 core upgrades       (rewrite how slinging, walls, shields, hits work; many need a parent)
+//   20 fusions              (only offered once you own both parents)
+//   32 abilities + 128 evolutions of them
+//   600 reactions           (24 triggers x 25 effects, e.g. "wall bounce" -> "black hole")
+//   600 reaction evolutions (only offered once you own that exact reaction)
 const RAR = [
   { n: 'Common', c: '#b9c4d6', w: 34 }, { n: 'Uncommon', c: '#5fe08a', w: 28 }, { n: 'Rare', c: '#4aa8ff', w: 20 },
   { n: 'Epic', c: '#c06bff', w: 11 }, { n: 'Legendary', c: '#ffb52e', w: 5 }, { n: 'Mythic', c: '#ff4d6d', w: 2 },
@@ -31,6 +32,10 @@ const TRIGGERS = {
   low: { n: 'Last-Stand', d: 'When you drop below 35% health', k: 3.2, cd: 12, r: 2 },
   splash: { n: 'Tidal', d: 'Every time you plunge into liquid', k: 1.3, cd: 1, r: 0, need: 'liquid' },
   third: { n: 'Triplet', d: 'Every third sling', k: 1.5, cd: 0, r: 2 },
+  combo: { n: 'Unbroken', d: 'Every third kill of a combo', k: 1.9, cd: .3, r: 1 },
+  cast: { n: "Caster's", d: 'Every time you use an ability', k: 1.7, cd: .6, r: 1, need: 'ability' },
+  hang: { n: 'Weightless', d: 'For every second you stay airborne', k: .9, cd: .5, r: 1 },
+  near: { n: "Daredevil's", d: 'Every time you narrowly dodge a shot or a saw', k: 1.8, cd: .8, r: 2 },
 };
 
 // ---- Effects. f(world, player, x, y, dirx, diry, power, evolved)
@@ -131,6 +136,35 @@ const EFFECTS = {
   star: {
     n: 'Star Shards', r: 0, d: 'burst eight star shards in every direction', en: 'Homeward Stars', ed: 'the shards fly back to you and hit everything a second time',
     f(w, p, x, y, dx, dy, k, e) { for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + .2; w.shoot({ k: 'star', x, y, vx: Math.cos(a) * 880, vy: Math.sin(a) * 880, r: 9, dmg: 9 * k, prc: e ? 5 : 1, src: p, life: e ? 1.5 : .7, ret: e ? .45 : 0, ghost: e ? 1 : 0 }); } },
+  },
+  spike: {
+    n: 'Crystal Spikes', r: 1, d: 'shoot crystal spikes out of the ground under nearby enemies', en: 'Crystal Forest', ed: 'the spikes stay for 4 seconds and impale whatever walks into them',
+    f(w, p, x, y, dx, dy, k, e) {
+      const at = (tx, ty, s) => { const d = w.ray(tx, ty, 0, 1, 300); w.zone({ k: 'spike', x: tx, y: d >= 300 ? ty + s : Math.floor((ty + d) / T) * T, r: 36, life: e ? 4 : .8, src: p, dmg: 17 * k, n: e ? 1 : 0 }); };
+      const l = w.near(p.team, x, y, 440).slice(0, 2 + Math.round(k));
+      if (!l.length) at(x + (dx < 0 ? -90 : 90), y, 20);
+      for (const t of l) at(t.x, t.y, t.s);
+    },
+  },
+  wheel: {
+    n: 'Prism Wheel', r: 2, d: 'spin three laser arms around you for 2 seconds', en: 'Disco Inferno', ed: 'the wheel has six arms and they set enemies on fire',
+    f(w, p, x, y, dx, dy, k, e) { w.zone({ k: 'wheel', x, y, r: 190 + 40 * k, life: 1.4 + .6 * k, src: p, dmg: 7 * k, n: e ? 6 : 3, burn: e ? 1 : 0, follow: 1 }); },
+  },
+  gold: {
+    n: 'Golden Touch', r: 2, d: 'turn the closest enemies to gold: they freeze, take extra damage and often drop a power-up', en: 'Midas Curse', ed: 'golden enemies burst into coins that cut through everything near them',
+    f(w, p, x, y, dx, dy, k, e) { w.fx('ring', x, y, 260, '#ffd166'); w.near(p.team, x, y, 330).sort((a, b) => hyp(a.x - x, a.y - y) - hyp(b.x - x, b.y - y)).slice(0, 1 + Math.round(k)).forEach(t => { w.status(t, 'gold', 1.4 + .6 * k, p); t.midas = e ? 13 * k : 0; w.hurt(t, 4 * k, p); }); },
+  },
+  swarm: {
+    n: 'Mini Squares', r: 1, d: 'spill out mini squares that hop after enemies and ram them', en: 'Nesting Squares', ed: 'each mini square splits in two when it bounces',
+    f(w, p, x, y, dx, dy, k, e) { for (let i = 0; i < 2 + Math.round(2 * k); i++) w.shoot({ k: 'mini', x, y, vx: rand(-520, 520), vy: rand(-900, -450), g: 1700, r: 9, dmg: 8 * k, bnc: 9, prc: 3, src: p, life: 3.4, hop: 1, spb: e ? 1 : 0 }); },
+  },
+  link: {
+    n: 'Fate Chain', r: 2, d: 'chain nearby enemies together so that hurting one hurts them all', en: 'Voodoo Chain', ed: 'when one chained enemy dies, the others take heavy damage',
+    f(w, p, x, y, dx, dy, k, e) {
+      const l = w.near(p.team, x, y, 420).filter(t => !t.isP).slice(0, 3 + Math.round(k)), c = { l, until: w.t + 4 + k, evo: e ? 24 * k : 0 };
+      for (const t of l) { t.link = c; w.hurt(t, 5 * k, p, { lk: 1 }); }
+      if (l.length) w.zone({ k: 'link', x, y, life: 4 + k, src: p, chain: c });
+    },
   },
 };
 
@@ -287,6 +321,68 @@ const ABIL = {
     ev: { fire: ['Firenado', 3, 'It is on fire, and so is everyone inside.'], two: ['Crosswinds', 2, 'A second one goes the other way, and touching either throws you upward.'] },
     cast(w, p, ax, ay, m) { for (const d of m('two') ? [1, -1] : [1]) w.zone({ k: 'tornado', x: p.x, y: p.y, vx: (ax < 0 ? -1 : 1) * d * 330, r: 95, life: 4, src: p, dmg: 11, burn: m('fire'), ride: m('two') }); },
   },
+  laser: {
+    n: 'Sky Laser', r: 4, cd: 18, d: 'Call down an orbital laser that hunts enemies for 3 seconds.', mods: ['surge', 'reap'],
+    ev: { wide: ['Solar Flare', 3, 'The beam is twice as wide and sets everything on fire.'], two: ['Binary Star', 4, 'A second laser hunts a different target.'] },
+    cast(w, p, ax, ay, m) { for (let i = 0; i < (m('two') ? 2 : 1); i++) w.zone({ k: 'laser', x: p.x + (i ? -1 : 1) * (ax < 0 ? -160 : 160), y: p.y, r: m('wide') ? 84 : 42, life: 3.2, src: p, dmg: 95, n: i, burn: m('wide') }); w.fx('tstop', p.x, p.y); },
+  },
+  crush: {
+    n: 'Big Crunch', r: 2, cd: 10, d: 'Yank every enemy near your target into one point and crush them together.', mods: ['refuel', 'fx:shock'],
+    ev: { far: ['Long Arms', 2, 'Reaches half as far again and swallows enemy shots.'], twice: ['Double Crunch', 3, 'It opens up and crunches a second time.'] },
+    cast(w, p, ax, ay, m) { const d = w.clearRay(p, ax, ay, 240); w.zone({ k: 'crush', x: p.x + ax * d, y: p.y + ay * d, r: m('far') ? 600 : 400, life: .8, src: p, dmg: 44, n: m('twice') ? 1 : 0, eat: m('far') }); },
+  },
+  toss: {
+    n: 'Living Ammo', r: 2, cd: 5, d: 'Grab the nearest enemy and throw it. It wrecks whatever it hits.', mods: ['twin', 'reap'],
+    ev: { boom: ['Live Grenade', 2, 'The thrown enemy explodes on impact.'], three: ['Armful', 3, 'Grab and throw up to three at once.'] },
+    cast(w, p, ax, ay, m) {
+      const l = w.near(p.team, p.x, p.y, 330).filter(e => !e.isP && !e.boss).sort((a, b) => hyp(a.x - p.x, a.y - p.y) - hyp(b.x - p.x, b.y - p.y)).slice(0, m('three') ? 3 : 1);
+      if (!l.length) w.shoot({ k: 'ball', x: p.x, y: p.y, vx: ax * 1700, vy: ay * 1700, r: 18, dmg: 30, ex: m('boom') ? 130 : 0, src: p, life: 1.5 });
+      l.forEach((e, i) => {
+        const a = Math.atan2(ay, ax) + (i ? (i === 1 ? -.24 : .24) : 0), c = Math.cos(a), s = Math.sin(a), r = p.s + e.s + 4;
+        if (!w.hits(p.x + c * r, p.y + s * r, e.s)) { w.fx('tele', e.x, e.y, '#ffd166'); e.x = p.x + c * r; e.y = p.y + s * r; }
+        e.vx = c * 1900; e.vy = s * 1900; e.kbT = 1.4; e.by = p; e.slamX = 3; e.tossT = 1.4; e.tossB = m('boom'); e.ramT = w.t + .5;
+      });
+      w.fx('sling', p.x, p.y, ax, ay, 1);
+    },
+  },
+  spin: {
+    n: 'Top Spin', r: 1, cd: 8, d: 'Spin like a top for 2.5 seconds: you hover, shred everything close and bat shots away.', mods: ['guard', 'refuel'],
+    ev: { pull: ['Blender', 2, 'The spin drags enemies into the blades.'], rel: ['Shrapnel Top', 2, 'It ends by flinging twelve star shards outward.'] },
+    cast(w, p, ax, ay, m) { p.spinT = 2.5; p.vy = Math.min(p.vy, -260); w.zone({ k: 'spin', x: p.x, y: p.y, r: 105, life: 2.5, src: p, dmg: 13, follow: 1, pull: m('pull'), rel: m('rel') }); },
+  },
+  snow: {
+    n: 'Avalanche', r: 2, cd: 11, d: 'Roll out four snowballs that grow, flatten enemies and freeze them.', mods: ['echo', 'fx:spike'],
+    ev: { big: ['Snow Boulder', 3, 'One gigantic snowball instead. Nothing stops it.'], nova: ['Cold Snap', 2, 'The snowballs burst in a frost nova.'] },
+    cast(w, p, ax, ay, m) { const dir = ax < 0 ? -1 : 1, n = m('big') ? 1 : 4; for (let i = 0; i < n; i++) w.shoot({ k: 'snow', x: p.x, y: p.y, vx: dir * (n > 1 ? 380 + i * 130 : 560) + p.vx * .2, vy: -260 - i * 90, g: 1700, r: n > 1 ? 18 : 42, dmg: n > 1 ? 20 : 46, prc: 99, src: p, life: 4, roll: 1, frz: 1.2, nova: m('nova') ? 1 : 0 }); },
+  },
+  rocket: {
+    n: 'Rocket Boots', r: 1, cd: 13, d: 'For 4 seconds slings are free and each one blasts the ground behind you.', mods: ['guard', 'fx:missile'],
+    ev: { bomb: ['Carpet Bomber', 2, 'Every rocket sling drops two homing missiles.'], hover: ['Hover Mode', 2, 'You barely fall while the boots burn.'] },
+    cast(w, p) { p.rockT = 4; p.freeT = Math.max(p.freeT, 4); w.fx('ring', p.x, p.y, 130, '#ff9a3d'); },
+  },
+  bumper: {
+    n: 'Bumper Mode', r: 2, cd: 13, d: 'For 6 seconds you bounce off everything, faster every time, and each bounce shoves enemies back.', mods: ['guard', 'fx:star'],
+    ev: { zap: ['Tesla Bumpers', 3, 'Each bounce fires chain lightning.'], disc: ['Tilt', 3, 'Each bounce spits out a ricochet disc.'] },
+    cast(w, p) { p.bumpT = 6; if (hyp(p.vx, p.vy) < 900) { p.vy = -1100; p.ground = false; } w.fx('ring', p.x, p.y, 160, '#ff8ad6'); },
+  },
+  leech: {
+    n: 'Life Leech', r: 2, cd: 12, d: 'Tether the 3 nearest enemies for 3.5 seconds and drain their life into yours.', mods: ['reap', 'guard'],
+    ev: { bar: ['Blood Bank', 2, 'Drained life above full becomes a barrier.'], all: ['Parasite Web', 3, 'Tethers every enemy in range and slows them.'] },
+    cast(w, p, ax, ay, m) { w.zone({ k: 'leech', x: p.x, y: p.y, r: 400, life: 3.5, src: p, dmg: 4.5, follow: 1, all: m('all'), bar: m('bar') }); },
+  },
+  shrink: {
+    n: 'Shrink Ray', r: 2, cd: 8, d: 'Shrink every enemy in front of you. Tiny enemies are weak, slow and easy to flatten.', mods: ['twin', 'reap'],
+    ev: { boss: ['Big Game', 3, 'Works on bosses too: it strips 10% of their health.'], pop: ['Contagious Shrinking', 3, 'A tiny enemy that dies shrinks everyone near it.'] },
+    cast(w, p, ax, ay, m) {
+      w.beam(p.x, p.y, ax, ay, 4, p, { w: 26 });
+      for (const e of w.near(p.team, p.x, p.y, 640)) { const [a, b] = norm(e.x - p.x, e.y - p.y); if (a * ax + b * ay < .84) continue; if (e.isP) w.status(e, 'slow', 5, p); else if (e.boss) { if (m('boss')) w.hurt(e, e.maxhp * .1, null); } else w.shrink(e, p, m('pop')); }
+    },
+  },
+  saw: {
+    n: 'Runaway Saw', r: 1, cd: 7, d: 'Release a saw that races along the floor, turning at walls, for 7 seconds.', mods: ['twin', 'echo'],
+    ev: { grow: ['Hungry Saw', 2, 'It grows with every enemy it cuts.'], two: ['Both Ways', 1, 'A second saw runs in the other direction.'] },
+    cast(w, p, ax, ay, m) { for (const d of m('two') ? [1, -1] : [1]) w.zone({ k: 'saw', x: p.x, y: p.y, vx: (ax < 0 ? -1 : 1) * d * 540, vy: ay * 400, r: 24, life: 7, src: p, dmg: 19, grow: m('grow') }); },
+  },
 };
 
 // ---- Core upgrades: [id, name, rarity, category, description, required ids]
@@ -388,12 +484,65 @@ const CORE = [
   ['overclock', 'Overclock', 2, 'gear', 'All your abilities recharge 40% faster.'],
   ['overclock2', 'Overload', 3, 'gear', 'Using an ability gives you a sling and a burst of lightning.', ['overclock']],
   ['fortune', "Fortune's Favour", 4, 'gear', 'From now on you choose from 7 upgrades, with better odds of rare ones.'],
+
+  ['airbrake', 'Air Brake', 1, 'sling', 'Start charging in mid-air and you stop dead, once per flight.'],
+  ['slide', 'Power Slide', 1, 'sling', 'Fast landings turn into a slide that keeps your speed and knocks enemies over.'],
+  ['momentum', 'Momentum Bank', 2, 'sling', 'A third of the speed you already have is added to your next sling.'],
+  ['momentum2', 'Compound Interest', 4, 'sling', 'Each sling in the same direction as the last is 15% faster, up to 60%.', ['momentum']],
+  ['lastcall', 'Last Call', 3, 'sling', 'Your last sling in the air always comes out overcharged.'],
+  ['split', 'Split Personality', 3, 'sling', 'Overcharged slings send two ghost copies of you flying off to the sides.'],
+  ['wallkick', 'Wall Kick', 1, 'wall', 'Slings are free for a third of a second after a wall bounce.'],
+  ['wallquake', 'Wallquake', 2, 'wall', 'Hard wall bounces send out a tremor that stuns enemies.'],
+  ['spikeproof', 'Thick Skin', 2, 'wall', 'Spikes no longer hurt you. They bounce you like a wall.'],
+  ['spikethief', 'Spike Thief', 3, 'wall', 'Bouncing off spikes rips some loose and fires them at enemies.', ['spikeproof']],
+  ['pressure', 'Pressure Cooker', 2, 'charge', 'The longer you charge, the bigger the explosion when you let go.'],
+  ['lockon', 'Lock-On', 3, 'charge', 'Overcharged slings lock on to the enemy you aim near and curve into it.'],
+  ['patience', 'Patience', 1, 'charge', 'Charging on the ground builds a barrier of up to 40.'],
+  ['cleave', 'Cleave', 1, 'impact', 'Rams also hit every enemy standing next to your target.'],
+  ['bounty', 'Bounty Hunter', 2, 'impact', 'Every 8 seconds an enemy is marked. It takes extra damage and always drops a power-up.'],
+  ['bounty2', 'Most Wanted', 3, 'impact', 'Destroying a marked enemy resets all your abilities and heals you.', ['bounty']],
+  ['skewer', 'Skewer', 3, 'impact', 'Overcharged rams pin the enemy to you, then crush it on the next thing you hit.'],
+  ['crescendo', 'Crescendo', 2, 'impact', 'Every kill in your combo adds 4% damage, up to double.'],
+  ['finale', 'Grand Finale', 3, 'impact', 'Every 12th kill of a combo sets off a gigantic explosion.', ['crescendo']],
+  ['slayer', 'Giant Slayer', 2, 'impact', 'Double damage to brutes, knights and bosses.'],
+  ['bones', 'Bone Collector', 2, 'impact', 'Destroyed skeletons give you bones, up to six. Your next sling throws them all.'],
+  ['infect', 'Patient Zero', 3, 'impact', 'One in four zombies you destroy gets back up and fights for you.'],
+  ['snowangel', 'Snow Angel', 2, 'element', 'Hard landings freeze every enemy standing close to you.'],
+  ['cannonball', 'Cannonball', 1, 'element', 'Plunging into any liquid throws up a wave that smashes enemies nearby.'],
+  ['lastgasp', 'Shield Burst', 2, 'shield', 'When your shield runs out it explodes.'],
+  ['slipshield', 'Slipshield', 1, 'shield', 'Raising your shield refills all your slings.'],
+  ['reactive', 'Reactive Armour', 2, 'shield', 'Every 12 seconds, the next hit is ignored completely.'],
+  ['secondwind', 'Second Wind', 1, 'heart', 'After 5 seconds without being hurt you start to heal.'],
+  ['reroll', 'Loaded Dice', 2, 'gear', 'Once per choice you can swap all the cards for new ones.'],
+  ['twofer', 'Two for One', 5, 'gear', 'Every second choice also gives you one of the cards you left behind.'],
+
+  // Fusions: two upgrades you own combine into something new
+  ['frostfire', 'Frostfire', 3, 'fusion', 'Burning a frozen enemy makes it burst in scalding steam.', ['chill', 'molten']],
+  ['thunderwall', 'Thunderwall', 3, 'fusion', 'Every wall bounce fully charges your static.', ['rubber', 'volt']],
+  ['juggler', 'Juggler', 3, 'fusion', 'Ramming an enemy that is in the air deals double damage and refills every sling.', ['upper', 'stomp']],
+  ['poltergeist', 'Poltergeist', 3, 'fusion', 'In Ghost Form your rams still land, at triple damage.', ['a:ghost', 'drill']],
+  ['faraday', 'Faraday Cage', 3, 'fusion', 'Raising your shield lets off a huge burst of chain lightning.', ['volt', 'thorn']],
+  ['icecomet', 'Ice Comet', 4, 'fusion', 'As a comet you freeze every enemy you pass.', ['a:comet', 'chill']],
+  ['hitrun', 'Hit and Run', 4, 'fusion', 'Every enemy you dash through explodes a moment later.', ['dash', 'bowling2']],
+  ['bloodmoon', 'Blood Moon', 3, 'fusion', 'Below half health, every ram heals you.', ['vamp', 'berserk']],
+  ['boomstick', 'Boomstick', 3, 'fusion', 'Overcharged slings fire the recoil blast in every direction.', ['recoil', 'quick']],
+  ['minelayer', 'Minelayers', 3, 'fusion', 'Your drones drop sticky mines as they fly.', ['a:drones', 'wallmine']],
+  ['horizon', 'Event Horizon', 4, 'fusion', 'Anvil landings tear open a black hole.', ['anvil', 'inhale']],
+  ['skipshot', 'Meteor Skip', 3, 'fusion', 'Skipping off a liquid calls down two meteors.', ['skim', 'molten']],
+  ['ballet', 'Bullet Ballet', 4, 'fusion', 'Shots that fizzle while you charge are fired back when you let go.', ['bullet', 'coil']],
+  ['wrecker', 'Wrecking Crew', 4, 'fusion', 'Rams never slow you down, and hard bounces shake the whole room.', ['colossus', 'ram']],
+  ['pocket', 'Pocket Rocket', 3, 'fusion', 'You go supersonic much sooner, and supersonic rams deal 40% more.', ['tiny', 'sonic']],
+  ['firebird', 'Firebird', 5, 'fusion', 'When Phoenix brings you back, you fly as a comet for 5 seconds.', ['phoenix', 'dashfire']],
+  ['goldparry', 'Golden Parry', 3, 'fusion', 'A perfect parry always knocks loose a power-up and turns nearby enemies to gold.', ['parry', 'crit']],
+  ['reactor', 'Chain Reactor', 4, 'fusion', 'Using one ability takes 3 seconds off the others.', ['overclock2', 'frenzy']],
+  ['absolute', 'Absolute Zero', 4, 'fusion', 'Reaching a full overcharge freezes everything around you.', ['shatter', 'quick']],
+  ['exposure', 'Triple Exposure', 4, 'fusion', 'Every sling leaves three afterimages instead of one.', ['after', 'third']],
 ];
 
 // ---- Build the full list ----------------------------------------------------------------
 const UPS = [], UP = {};
 function addUp(u) { u.i = UPS.length; UPS.push(u); UP[u.id] = u; }
-for (const [id, n, r, cat, d, req] of CORE) addUp({ id, n, r, kind: 'core', icon: cat, d, req: req || [], tag: { sling: 'Sling', wall: 'Bounce', charge: 'Charge', impact: 'Impact', element: 'Element', shield: 'Shield', heart: 'Body', gear: 'Gear' }[cat], need: { rift: 'portal', padm: 'pad', skim: 'liquid', skim2: 'liquid', hydro: 'liquid' }[id] });
+for (const [id, n, r, cat, d, req] of CORE) addUp({ id, n, r, kind: 'core', icon: cat, d, req: req || [], tag: { sling: 'Sling', wall: 'Bounce', charge: 'Charge', impact: 'Impact', element: 'Element', shield: 'Shield', heart: 'Body', gear: 'Gear', fusion: 'Fusion' }[cat], need: { rift: 'portal', padm: 'pad', skim: 'liquid', skim2: 'liquid', hydro: 'liquid', cannonball: 'liquid', skipshot: 'liquid' }[id] });
 for (const id in ABIL) {
   const a = ABIL[id];
   addUp({ id: 'a:' + id, n: a.n, r: a.r, kind: 'active', icon: id, d: a.d, req: [], tag: `Ability, ${a.cd}s`, ab: id });
@@ -415,7 +564,8 @@ for (const t in TRIGGERS) for (const e in EFFECTS) {
 
 // ---- Offers and applying ---------------------------------------------------------------
 function canTake(p, u, feat) {
-  if (p.up[u.id] || (u.need && feat && !feat[u.need])) return false;
+  if (p.up[u.id]) return false;
+  if (u.need === 'ability' ? !p.abil.length : u.need && feat && !feat[u.need]) return false;
   if (u.kind === 'active' && p.abil.length >= 3) return false;
   return u.req.every(r => p.up[r]);
 }
@@ -430,7 +580,7 @@ function makeOffers(p, feat, minutes = 1) {
     if (!ks.length) break;
     let x = rand(ks.reduce((s, k) => s + w[k], 0)), k = ks[0];
     for (const q of ks) if ((x -= w[q]) <= 0) { k = q; break; }
-    const g = groups[k], wt = u => RAR[u.r].w * (1 + luck * u.r);
+    const g = groups[k], wt = u => u.icon === 'fusion' ? 60 : RAR[u.r].w * (1 + luck * u.r); // both parents are hard to get, so a fusion shows up soon after
     let y = rand(g.reduce((s, u) => s + wt(u), 0)), u = g[0];
     for (const q of g) if ((y -= wt(q)) <= 0) { u = q; break; }
     if (out.includes(u) || out.some(o => o.icon === u.icon && o.kind === u.kind && u.kind !== 'core')) continue;
@@ -447,7 +597,7 @@ function giveUpgrade(w, p, id) {
     const list = p.react[u.tr] || (p.react[u.tr] = []), r = list.find(q => q.ef === u.ef);
     if (r) r.evo = true; else list.push({ ef: u.ef, evo: false, next: 0 });
   }
-  if (id.endsWith(':twin')) { const a = p.abil.find(q => q.id === u.ab); if (a) a.n = 2; }
+  if (id.endsWith(':twin')) { const a = p.abil.find(q => q.id === u.ab); if (a) { a.n = 2; a.cd = 0; } }
   if (id === 'phoenix') p.phoenix = 1;
   if (id === 'twinsh') p.shN = 2;
   const old = p.maxhp;

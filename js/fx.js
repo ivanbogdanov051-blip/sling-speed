@@ -15,7 +15,7 @@ function glow(c) {
   return g;
 }
 const Fx = {
-  ps: [], shake: 0, hit: 0, flash: 0, flashC: '#ffffff', kick: [0, 0], max: 1400, amount: 1, cam: { x: 0, y: 0 }, me: null, splashes: [],
+  ps: [], shake: 0, hit: 0, flash: 0, flashC: '#ffffff', kick: [0, 0], max: 1400, amount: 1, lite: false, cam: { x: 0, y: 0 }, me: null, splashes: [],
   clear() { this.ps.length = 0; this.shake = this.hit = this.flash = 0; this.splashes.length = 0; },
   add(k, x, y, vx, vy, life, size, c, o) {
     if (this.ps.length > this.max) return null;
@@ -28,8 +28,9 @@ const Fx = {
   },
   ring(x, y, r, c, life = .45, w = 10) { this.add('ring', x, y, 0, 0, life, r, c, { w }); },
   light(x, y, r, c, life = .25) { this.add('glow', x, y, 0, 0, life, r, c, { dr: 0 }); },
-  text(x, y, s, c, size = 22) { this.add('text', x, y, rand(-20, 20), -120, 1, size, c, { s, dr: 2.4, add: false }); },
+  text(x, y, s, c, size = 22) { if (this.lite && size < 20 && this.ps.length > 160) return; this.add('text', x, y, rand(-20, 20), -120, 1, size, c, { s, dr: 2.4, add: false }); },
   bump(v, x, y) { const d = x === undefined ? 0 : hyp(x - this.cam.x, y - this.cam.y); this.shake = Math.min(1, this.shake + v * clamp(1.25 - d / 1300, 0, 1)); },
+  buzz(ms) { if (!this.silent && this.vib && navigator.vibrate) navigator.vibrate(ms); },
   snd(n, x, y, v = 1, p = 1) { if (this.silent) return; const d = hyp(x - this.cam.x, y - this.cam.y); Snd.play(n, v * clamp(1.2 - d / 1250, 0, 1), p); },
   update(d) {
     const a = this.ps;
@@ -47,14 +48,14 @@ const Fx = {
       const t = p.life / p.max, s = p.size;
       if (p.k !== 'beam' && p.k !== 'bolt' && (p.x < v.x - 300 || p.x > v.x + v.w + 300 || p.y < v.y - 300 || p.y > v.y + v.h + 300)) continue;
       switch (p.k) {
-        case 'sq': { const q = s * Math.min(1, t * 1.8); c.globalAlpha = Math.min(1, t * 2); c.fillStyle = p.c; c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillRect(-q / 2, -q / 2, q, q); c.restore(); break; }
+        case 'sq': { const q = s * Math.min(1, t * 1.8); c.globalAlpha = Math.min(1, t * 2); c.fillStyle = p.c; if (this.lite) { c.fillRect(p.x - q / 2, p.y - q / 2, q, q); break; } c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillRect(-q / 2, -q / 2, q, q); c.restore(); break; }
         case 'glow': c.globalAlpha = t; c.drawImage(glow(p.c), p.x - s, p.y - s, s * 2, s * 2); break;
         case 'smoke': c.globalAlpha = t * .3; c.drawImage(glow(p.c), p.x - s * (1.7 - t), p.y - s * (1.7 - t), s * 2 * (1.7 - t), s * 2 * (1.7 - t)); break;
         case 'line': { const l = hyp(p.vx, p.vy) || 1, q = Math.min(70, l * .045) * t + 2; c.globalAlpha = t; c.strokeStyle = p.c; c.lineWidth = s * .35 * t + .6; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx / l * q, p.y - p.vy / l * q); c.stroke(); break; }
         case 'ring': { const e = 1 - (t * t), r = Math.max(1, s * (.15 + .85 * e)); c.globalAlpha = t; c.strokeStyle = p.c; c.lineWidth = p.w * t + .5; c.beginPath(); c.arc(p.x, p.y, r, 0, TAU); c.stroke(); break; }
         case 'bolt': c.globalAlpha = t; for (const [w, col] of [[11, p.c], [3, '#ffffff']]) { c.strokeStyle = col; c.lineWidth = w * t; c.beginPath(); p.pts.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); if (w > 5) c.globalAlpha = t * .35; else c.globalAlpha = t; c.stroke(); } break;
         case 'beam': for (const [w, a, col] of [[3.4, .25, p.c], [1.6, .55, p.c], [.6, 1, '#ffffff']]) { c.globalAlpha = a * t; c.strokeStyle = col; c.lineWidth = s * w * t + 1; c.lineCap = 'round'; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x2, p.y2); c.stroke(); } break;
-        case 'text': { const q = s * (t > .85 ? 1 + (t - .85) * 4 : 1); c.globalAlpha = Math.min(1, t * 2.4); c.font = `${q}px "Rubik Mono One", sans-serif`; c.textAlign = 'center'; c.lineWidth = q * .22; c.lineJoin = 'round'; c.strokeStyle = 'rgba(10,6,28,.75)'; c.strokeText(p.s, p.x, p.y); c.fillStyle = p.c; c.fillText(p.s, p.x, p.y); break; }
+        case 'text': { const q = Math.round(s * (t > .85 ? 1 + (t - .85) * 4 : 1)); c.globalAlpha = Math.min(1, t * 2.4); c.font = `${q}px "Rubik Mono One", sans-serif`; c.textAlign = 'center'; if (q > 26) { c.lineWidth = q * .22; c.lineJoin = 'round'; c.strokeStyle = 'rgba(10,6,28,.75)'; c.strokeText(p.s, p.x, p.y); } else { c.fillStyle = '#120a28'; c.fillText(p.s, p.x + 1.5, p.y + 2); c.fillText(p.s, p.x - 1, p.y + 1); } c.fillStyle = p.c; c.fillText(p.s, p.x, p.y); break; }
       }
     }
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
@@ -102,7 +103,8 @@ const FXH = {
     Fx.add('bolt', x, y, 0, 0, .2, 1, '#7fd8ff', { pts, dr: 0 }); Fx.light(x2, y2, 85, '#9fe8ff', .2); Fx.burst(x2, y2, 6, '#dff6ff', 420, { k: 'line' }); Fx.snd('zap', x2, y2, .6);
   },
   beam(x, y, x2, y2, w) { Fx.add('beam', x, y, 0, 0, .3, w * 1.5, '#ff8ad6', { x2, y2, dr: 0 }); Fx.light(x, y, 90, '#ffb3e6', .2); Fx.light(x2, y2, 110, '#ffb3e6', .3); Fx.burst(x2, y2, 10, '#ffd6f2', 500, { k: 'line' }); Fx.bump(.02 * w, x, y); Fx.snd('beam', x, y, .5 + w * .025); },
-  hurt(x, y, n, i) { Fx.burst(x, y, 18, ['#ff4d6d', '#ffffff'], 560, { p: { g: 900 } }); Fx.ring(x, y, 80, '#ff4d6d', .3, 9); Fx.text(x, y - 34, '-' + n, '#ff6f86', 22); Fx.bump(.36, x, y); if (i === Fx.me) { Fx.hit = Math.max(Fx.hit, .06); Fx.red = 1; } Fx.snd('hurt', x, y, .9); },
+  tie(x, y, x2, y2, c) { Fx.add('beam', x, y, 0, 0, .24, 3, c || '#ff8ad6', { x2, y2, dr: 0 }); Fx.add('glow', x2, y2, 0, 0, .3, 26, c || '#ff8ad6'); },
+  hurt(x, y, n, i) { Fx.burst(x, y, 18, ['#ff4d6d', '#ffffff'], 560, { p: { g: 900 } }); Fx.ring(x, y, 80, '#ff4d6d', .3, 9); Fx.text(x, y - 34, '-' + n, '#ff6f86', 22); Fx.bump(.36, x, y); if (i === Fx.me) { Fx.hit = Math.max(Fx.hit, .06); Fx.red = 1; Fx.buzz(35); } Fx.snd('hurt', x, y, .9); },
   burnp(x, y) { Fx.add('glow', x + rand(-15, 15), y, 0, -130, .5, 16, '#ff8a3d'); },
   sizzle(x, y) { Fx.add('smoke', x + rand(-15, 15), y - 10, 0, -90, .8, 20, '#c8ff5e'); },
   pdie(x, y, i, s) { const c = SKINS[s] || SKINS[0]; Fx.burst(x, y, 44, [c.a, c.b, '#ffffff'], 900, { s: 1.4, l: 1.5, p: { g: 900 } }); Fx.ring(x, y, 200, c.a, .6, 16); Fx.light(x, y, 260, c.a, .4); Fx.bump(.8, x, y); Fx.hit = Math.max(Fx.hit, .14); Fx.snd('boom', x, y, .9, .7); Fx.snd('hurt', x, y, 1, .6); },

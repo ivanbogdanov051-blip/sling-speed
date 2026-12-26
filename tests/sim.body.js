@@ -10,14 +10,14 @@ function check(w) {
 }
 function withReqs(w, p, id) { for (const r of UP[id].req) withReqs(w, p, r); giveUpgrade(w, p, id); }
 
-assert.strictEqual(UPS.length, 1000); assert.strictEqual(Object.keys(UP).length, 1000);
-assert.strictEqual(new Set(UPS.map(u => u.n)).size, 1000, 'unique names');
-assert.strictEqual(new Set(UPS.map(u => u.d)).size > 900, true);
+const TOTAL = 1500; assert.strictEqual(UPS.length, TOTAL); assert.strictEqual(Object.keys(UP).length, TOTAL);
+assert.strictEqual(new Set(UPS.map(u => u.n)).size, TOTAL, 'unique names');
+assert.strictEqual(new Set(UPS.map(u => u.d)).size > 1350, true);
 for (const u of UPS) for (const r of u.req) assert(UP[r], u.id + ' needs missing ' + r);
 // Every core upgrade and every special evolution must be read somewhere in the rules
 for (const u of UPS.filter(u => u.kind === 'core')) assert(new RegExp(`(u|up)\\.${u.id}\\b|id === '${u.id}'`).test(src), 'core never used: ' + u.id);
 for (const id in ABIL) for (const k in ABIL[id].ev) assert(src.includes(`m('${k}')`) && ABIL[id].cast.toString().includes(`m('${k}')`) || src.includes(`'a:${id}:${k}'`), `evolution never used: ${id}:${k}`);
-console.log('1000 upgrades, all wired');
+console.log(TOTAL + ' upgrades, all wired');
 
 // Offers: dash only after third sling
 { const w = mk('rooftops', 'survival'), p = w.players[0]; for (let i = 0; i < 400; i++) { const o = makeOffers(p, w.map.feat, 5); assert.strictEqual(new Set(o).size, 5); assert(!o.includes('dash')); }
@@ -30,6 +30,32 @@ console.log('1000 upgrades, all wired');
   w = W('survival', 2); p = w.players[0]; const q = w.players[1]; go(w, .5); p.inv = 0; w.hurtP(p, 999, null, {}); assert(p.down && !w.over); for (let i = 0; i < 250 && p.dead; i++) { q.x = p.x; q.y = p.y; q.vy = 0; w.step(DT); } assert(!p.dead, 'partner revives'); p.inv = q.inv = 0; w.hurtP(p, 999, null, {}); w.hurtP(q, 999, null, {}); assert(w.over, 'both down ends the run');
   w = W(); p = w.players[0]; const sk = w.addEnemy('archer', 700, 700); sk.spawnT = 0; w.hurt(sk, 21, p); assert(sk.pile && !sk.dead, 'skeleton collapses'); go(w, 4.2); assert(!sk.pile && !sk.dead, 'and rebuilds'); w.hurt(sk, 15, p); assert(sk.dead, 'second time is final');
   console.log('core rules ok'); }
+
+// New upgrades do what their card says
+{ const W = (...ups) => { const w = mk('temple', 'survival', 1, { spawnOff: true }), p = w.players[0]; p.ai = null; w.enemies = []; for (let i = 0; i < 90; i++) w.step(DT); const fx = p.x / T | 0, fy = Math.round((p.y + p.s) / T); for (let x = fx - 5; x < fx + 14; x++) { w.setT(x, fy, SOLID); for (let y = fy - 6; y < fy; y++) w.setT(x, y, E); } for (const u of ups) withReqs(w, p, u); p.inv = 0; p.hp = p.maxhp; p.slings = p.maxSlings; return [w, p]; };
+  const go = (w, s, f) => { for (let i = 0; i < s / DT; i++) { w.step(DT); w.fxq.length = 0; if (f) f(); } }, foe = (w, p, k = 'brute', dx = 120, dy = 0) => { const e = w.addEnemy(k, p.x + dx, p.y + dy); e.spawnT = 0; e.st.stun = 1; return e; }, ok = (c, n) => { if (!c) throw new Error('does not do what it says: ' + n); };
+  // every new ability affects an enemy in front of you
+  for (const id of ['laser', 'crush', 'toss', 'spin', 'snow', 'leech', 'shrink', 'saw']) for (const ev of [[], Object.keys(ABIL[id].ev).map(k => 'a:' + id + ':' + k)]) {
+    let hits = 0; for (let n = 0; n < 6; n++) { const [w, p] = W('a:' + id, ...ev), l = [foe(w, p, 'walker', 90), foe(w, p, 'walker', 150), foe(w, p, 'walker', 210)], h = l.reduce((s, e) => s + e.hp, 0); p.inv = 99; p.cx = p.x + 300; p.cy = p.y; ok(w.ability(p, 0), id + ' casts'); go(w, 4); if (l.reduce((s, e) => s + (e.dead ? 0 : e.hp), 0) < h - 5) hits++; } ok(hits >= 5, id + ' ' + ev + ' ' + hits + '/6'); }
+  { const [w, p] = W('lastcall'); w.sling(p, 0, -1, .5, 0); go(w, .05); w.sling(p, 0, -1, .3, 0); ok(p.megaT > 0, 'lastcall'); }
+  { const [w, p] = W('momentum'); w.sling(p, 1, 0, .5, 0); const a = p.vx; go(w, .03); w.sling(p, 1, 0, .5, 0); ok(p.vx > a * 1.2, 'momentum'); }
+  { const [w, p] = W('airbrake'); w.sling(p, 1, -1, 1, 0); go(w, .1); p.ch = true; p.pw = 1; go(w, .03); ok(hyp(p.vx, p.vy) < 300, 'airbrake'); }
+  { const [w, p] = W('reactive'); p.reactT = 0; w.hurtP(p, 30, null, {}); ok(p.hp === 100, 'reactive'); p.inv = 0; w.hurtP(p, 30, null, {}); ok(p.hp === 70, 'reactive only once'); go(w, 6); p.inv = 0; w.hurtP(p, 5, null, {}); ok(p.hp < 70, 'reactive cooldown'); }
+  { const [w, p] = W('secondwind'); p.hp = 50; p.safeT = 0; go(w, 4); ok(p.hp === 50, 'secondwind waits'); go(w, 3); ok(p.hp > 55, 'secondwind heals'); }
+  { const [w, p] = W('slipshield', 'lastgasp'); const e = foe(w, p); p.slings = 0; const h = e.hp; w.shield(p); ok(p.slings === p.maxSlings, 'slipshield'); go(w, 1.6, () => { e.x = p.x + 100; e.y = p.y; e.cd = 9; }); ok(e.hp < h - 10, 'lastgasp'); }
+  { const [w, p] = W('bounty', 'bounty2', 'a:storm'); const e = foe(w, p, 'walker'); go(w, 3, () => { p.inv = 1; }); ok(e.mark || e.dead, 'bounty marks'); if (!e.dead) { p.abil[0].n = 0; p.abil[0].cd = 14; w.picks = []; w.hurt(e, 999, p, { kill: 1 }); ok(w.picks.length && p.abil[0].n === 1, 'bounty pays'); } }
+  { const [w, p] = W('bones'); w.hurt(foe(w, p, 'archer'), 999, p, { kill: 1 }); ok(p.bones === 1, 'bones'); w.sling(p, 1, 0, 1, 0); ok(p.bones === 0 && w.projs.some(q => q.k === 'bone' && q.team === 0), 'bones thrown'); }
+  { const [w, p] = W('infect'); let n = 0; for (let i = 0; i < 60; i++) { const e = foe(w, p, 'walker', 300); w.hurt(e, 999, p, { kill: 1 }); go(w, .6, () => { p.inv = 1; }); n = Math.max(n, w.enemies.filter(e => e.team === 0).length); } ok(n > 0 && n <= 5, 'infect ' + n); }
+  { const [w, p] = W('skewer'); const e = foe(w, p, 'brute', 70); w.sling(p, 1, -.1, 1, 1); let held = 0; go(w, 1.5, () => { if (p.skew) held = 1; }); ok(held && (e.dead || e.hp < e.maxhp * .5), 'skewer'); }
+  { const [w, p] = W('spikeproof'); w.sawp = []; w.fallers = []; let hurt = 0; const m = w.map; for (let y = 1; y < w.h - 1 && !hurt; y++) for (let x = 3; x < w.w - 3; x++) if (w.get(x, y) === SPU) { p.x = x * T + 24; p.y = (y - 1) * T; p.vx = 0; p.vy = 300; p.inv = 0; const h = p.hp; go(w, .4); if (p.hp < h) hurt = 1; } ok(!hurt, 'spikeproof'); }
+  { const [w, p] = W('frostfire'); const e = foe(w, p); w.status(e, 'frz', 2, p); const h = e.hp; w.status(e, 'burn', 2, p); ok(e.hp < h - 15 && e.st.frz <= 0, 'frostfire'); }
+  { const [w, p] = W('faraday'); const e = foe(w, p); const h = e.hp; w.shield(p); ok(e.hp < h - 20, 'faraday'); }
+  { const [w, p] = W('reactor', 'a:storm', 'a:hook'); w.ability(p, 0); const c = p.abil[0].cd; w.ability(p, 1); ok(p.abil[0].cd <= c - 3, 'reactor'); }
+  { const [w, p] = W('firebird'); w.hurtP(p, 999, null, {}); ok(!p.dead && p.flyT > 0, 'firebird'); }
+  { const [w, p] = W('a:rewind', 'a:rewind:cd', 'a:hook'); go(w, 1); w.ability(p, 1); ok(p.abil[1].n === 0, 'hook used'); w.ability(p, 0); go(w, .05); ok(p.abil[1].n === 1, 'Do-Over readies the others'); }
+  { const [w, p] = W('r:tick:link'); const a = foe(w, p, 'brute', 150), b = foe(w, p, 'brute', -200); EFFECTS.link.f(w, p, p.x, p.y, 1, 0, 1, false); const h = b.hp; w.hurt(a, 40, p); ok(b.hp < h - 15, 'link shares damage'); }
+  { const [w, p] = W(); let f = 0; for (let i = 0; i < 300; i++) f += makeOffers(p, w.map.feat, 3).some(id => UP[id].need === 'ability' || UP[id].icon === 'fusion') ? 1 : 0; ok(!f, 'gated upgrades stay hidden'); for (const u of ['rubber', 'volt']) giveUpgrade(w, p, u); for (let i = 0; i < 200; i++) f += makeOffers(p, w.map.feat, 3).includes('thunderwall') ? 1 : 0; ok(f > 40, 'fusion offered ' + f + ' of 200'); console.log('new upgrades behave; fusion offered', f, 'of 200 once both parents are owned'); }
+}
 
 let t0 = performance.now(), dealt = {}, bad = [];
 for (const u of UPS) {

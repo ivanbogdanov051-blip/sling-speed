@@ -3,7 +3,7 @@
 const Snd = {
   ac: null, sfx: null, mus: null, last: {}, vol: .7, mvol: .45, theme: 'neon', playing: false, step: 0, next: 0, heat: 0, slow: 1,
   init() {
-    if (this.ac) { if (this.ac.state === 'suspended') this.ac.resume(); return; }
+    if (this.ac) { if (this.ac.state !== 'running') this.ac.resume().catch(() => {}); return; } // iOS also has an 'interrupted' state after a call or screen lock
     const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
     const ac = this.ac = new A(), comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 6; comp.connect(ac.destination);
     this.sfx = ac.createGain(); this.lp = ac.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 18000; this.mus = ac.createGain();
