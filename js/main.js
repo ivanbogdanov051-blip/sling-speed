@@ -1,23 +1,26 @@
 'use strict';
 const PRED_FX = new Set(['sling', 'dash', 'full', 'empty', 'bounce', 'land', 'sonic', 'pad', 'portal', 'splash']);
-const KOS = 5, UP_EVERY = 60, PICK_TIME = 25;
+const KOS = 5, UP_EVERY = 60, UP_GAP = 8, PICK_TIME = 25; // UP_GAP: shortest time between two choices, however fast you kill
 const isOnline = () => game.role === 'host' || game.role === 'guest';
 
 const game = {
-  w: null, me: 0, role: null, phase: 'menu', cfg: null, nextUp: UP_EVERY, r: null, bots: [], hist: [], seq: 0, lastAct: 0, evq: [], ack: 0, snapT: 0, inT: 0, paused: false, pend: null, slings: 0, fpsT: 0, fps: 16,
+  w: null, me: 0, role: null, phase: 'menu', cfg: null, nextUp: UP_EVERY, lastUp: 0, r: null, bots: [], hist: [], seq: 0, lastAct: 0, evq: [], ack: 0, snapT: 0, inT: 0, paused: false, pend: null, slings: 0, fpsT: 0, fps: 16,
 
   boot() {
     Store.load(); this.r = new Renderer($('cv')); UI.init(); this.applySettings(); Fx.onBoss = n => UI.banner(n, 2300);
     addEventListener('resize', () => this.r.resize()); if (window.ResizeObserver) new ResizeObserver(() => this.r.resize()).observe($('cv')); Input.init();
     // On phones, swiping back pauses the game instead of leaving the page
     addEventListener('popstate', () => { if (this.phase === 'menu') return; history.pushState({ g: 1 }, ''); if (this.phase === 'play' && $('dlg').hidden) this.pause(); }); this.attract();
-    let last = performance.now(); const loop = now => { requestAnimationFrame(loop); const d = Math.min(.05, (now - last) / 1000); last = now; this.tick(d, true); }; requestAnimationFrame(loop);
+    // Phones deliver frames a little unevenly: small wobbles are evened out so movement stays smooth
+    let last = performance.now(), ev = 1 / 60; const loop = now => { requestAnimationFrame(loop); let d = clamp((now - last) / 1000, 0, .05); last = now; if (Math.abs(d - ev) < .006) { ev += (d - ev) * .15; d = ev; } else ev = lerp(ev, d, .15); this.tick(d, true); }; requestAnimationFrame(loop);
     // Browsers pause hidden tabs. In online games a worker keeps the match running.
     try { const wk = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)']))); let lt = performance.now(); wk.onmessage = () => { const n = performance.now(), d = Math.min(.05, (n - lt) / 1000); lt = n; if (document.hidden && isOnline()) this.tick(d, false); }; } catch { /* no worker: only affects hidden tabs */ }
     document.addEventListener('visibilitychange', () => { if (Snd.ac && !isOnline()) { if (document.hidden) Snd.ac.suspend(); else Snd.ac.resume().catch(() => {}); } if (document.hidden && this.phase === 'play' && !isOnline()) this.pause(); });
-    const j = new URLSearchParams(location.search).get('join'); if (j) $('joinCode').value = j.slice(0, 5).toUpperCase();
+    // An invite link goes straight to your friend's game
+    const q = new URLSearchParams(location.search), room = (q.get('with') || '').replace(/[^a-z0-9]/g, '').slice(0, 16);
+    if (room.length > 5) { history.replaceState(null, '', location.pathname); const mode = MODES[q.get('m')] ? q.get('m') : 'survival', map = String(q.get('map') || ''), rush = mode === 'rush'; this.online({ mode, diff: 1, map: rush ? (COURSES[+map.slice(6)] ? map : 'course0') : ARENAS.some(a => a[0] === map) ? map : 'rooftops' }, room); }
   },
-  applySettings() { const s = Store.d.set; Fx.vib = s.vib; document.body.classList.toggle('lefty', s.side === 'left'); Snd.vol = s.sfx; Snd.mvol = s.mus; Snd.setVol(); this.r.q = s.q === 'low' ? (TOUCH ? 1 : .8) : s.q === 'high' ? 2 : TOUCH ? 1.35 : 1.5; Fx.lite = s.q === 'low'; Fx.amount = s.q === 'low' ? .5 : TOUCH && s.q === 'auto' ? .75 : 1; Fx.max = Fx.lite ? 420 : TOUCH ? 800 : 1400; this.r.resize(); },
+  applySettings() { const s = Store.d.set; Fx.vib = s.vib; document.body.classList.toggle('lefty', s.side === 'left'); Snd.vol = s.sfx; Snd.mvol = s.mus; Snd.setVol(); this.r.q = s.q === 'low' ? (TOUCH ? 1.25 : .8) : s.q === 'high' ? (TOUCH ? 3 : 2) : TOUCH ? 2 : 1.5; this.tune = null; Fx.lite = s.q === 'low'; Fx.amount = s.q === 'low' ? .5 : TOUCH && s.q === 'auto' ? .75 : 1; Fx.max = Fx.lite ? 420 : TOUCH ? 800 : 1400; this.r.resize(); },
   // Two bots play behind the menu
   attract() {
     Fx.silent = true; const id = pick(['aurora', 'rooftops', 'peak', 'glacier', 'temple']), w = new World(getMap(id), { mode: 'duel', solo: false }); const sk = randi(0, 7);
@@ -26,26 +29,29 @@ const game = {
   },
 
   // ---- starting games ----
-  launch() {
-    const c = UI.cfg, cfg = { mode: c.mode, diff: c.diff, map: c.mode === 'rush' ? 'course' + c.course : c.arena, who: c.who };
-    if (cfg.who === 'host') return this.hostRoom(cfg);
-    this.role = null; this.begin(cfg, [{ name: Store.d.name, skin: Store.d.skin }].concat(cfg.who === 'bot' ? [{ name: pick(BOT_NAMES), skin: (Store.d.skin + randi(1, 7)) % 8, bot: true }] : []), 0);
+  setup() { const c = UI.cfg; return { mode: c.mode, diff: c.diff, map: c.mode === 'rush' ? 'course' + c.course : c.arena, who: c.who }; },
+  launch(cfg = this.setup()) {
+    this.role = null; Net.close(); this.begin(cfg, [{ name: Store.d.name, skin: Store.d.skin }].concat(cfg.who === 'bot' ? [{ name: pick(BOT_NAMES), skin: (Store.d.skin + randi(1, 7)) % 8, bot: true }] : []), 0);
   },
   begin(cfg, who, me) {
     if (TOUCH && !history.state?.g) history.pushState({ g: 1 }, ''); UI.closeDialog(); UI.pickHide(); $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = true; this.cfg = cfg; this.me = Fx.me = me; Fx.clear(); Fx.silent = false; Fx.red = 0;
     const guest = this.role === 'guest', w = this.w = new World(getMap(cfg.map), { mode: cfg.mode, diff: cfg.diff, solo: !isOnline() && who.length === 1, remote: guest });
     who.forEach((o, i) => { const p = makePlayer(i, { name: String(o.name || 'Friend').slice(0, 14), skin: SKINS[o.skin] ? o.skin : 1, team: cfg.mode === 'duel' ? i : 0 }); if (o.bot && !guest) p.ai = new Bot(p, cfg.mode === 'duel' ? cfg.diff : 2); w.addPlayer(p); });
-    this.nextUp = UP_EVERY; this.hist = []; this.seq = this.ack = this.lastAct = 0; this.evq = []; this.paused = false; this.pend = null; this.slings = 0; UI.slotEls = []; Input.reset(); this.r.setWorld(w); Snd.music(true, w.map.theme);
+    this.nextUp = UP_EVERY; this.lastUp = 0; this.hist = []; this.seq = this.ack = this.lastAct = 0; this.evq = []; this.paused = false; this.pend = null; this.slings = 0; UI.slotEls = []; Input.reset(); this.r.setWorld(w); Snd.music(true, w.map.theme);
     this.phase = 'count'; this.count = cfg.mode === 'duel' || isOnline() ? 3 : 1; this.shown = 99; $('cv').focus?.();
   },
-  toMenu(msg) { if (isOnline() && Net.conn) Net.send({ k: 'bye' }); const net = Net.peer; if (net) setTimeout(() => { if (Net.peer === net && this.phase === 'menu') Net.close(); }, 150); this.role = null; UI.closeDialog(); UI.pickHide(); $('hud').hidden = true; $('hint').hidden = true; $('banner').hidden = true; $('menu').hidden = false; this.paused = false; UI.menu(); this.attract(); if (history.state?.g) history.back(); if (msg) UI.toast(msg, 5000); },
+  toMenu(msg) { if (isOnline() && Net.conn) { Net.send({ k: 'bye' }); const run = Net.run; setTimeout(() => { if (Net.run === run && this.phase === 'menu') Net.close(); }, 150); } else Net.close(); this.role = null; UI.closeDialog(); UI.pickHide(); $('hud').hidden = true; $('hint').hidden = true; $('banner').hidden = true; $('menu').hidden = false; this.paused = false; UI.menu(); this.attract(); if (history.state?.g) history.back(); if (msg) UI.toast(msg, 5000); },
 
   // ---- online ----
-  hostRoom(cfg) {
-    this.role = 'host'; UI.room('');
-    Net.host({
-      ready: code => { if (this.phase === 'menu') UI.room(code); }, join: () => {},
-      data: m => this.onHost(m, cfg), close: () => this.friendLeft(), error: t => { if (this.phase === 'menu' || !Net.conn) this.toMenu(t); },
+  // room: only set for a private game with a friend, through an invite link
+  online(cfg, room) {
+    this.role = null; this.friend = null; UI.finding(cfg, room);
+    Net.find(room ? 'with-' + room : cfg.mode, {
+      wait: () => UI.findNote(room ? 'Waiting for your friend to open the link…' : 'You are in line. Waiting for another player…'),
+      join: role => { this.role = role; UI.findNote('Found someone. Starting…'); if (role === 'guest') Net.send({ k: 'hi', name: Store.d.name, skin: Store.d.skin }); },
+      data: m => { if (this.role === 'host') this.onHost(m, cfg); else try { this.onGuest(m); } catch (e) { console.error('Bad message from host', e); } },
+      close: () => { if (this.phase === 'menu') this.online(cfg, room); else if (this.role === 'guest') this.toMenu('The other player left.'); else this.friendLeft(); },
+      error: t => this.toMenu(t),
     });
   },
   onHost(m, cfg) {
@@ -60,23 +66,18 @@ const game = {
   },
   startOnline(cfg) { const who = [{ name: Store.d.name, skin: Store.d.skin }, this.friend]; if (who[0].skin === who[1].skin) who[1] = { ...who[1], skin: (who[1].skin + 1) % 8 }; Net.send({ k: 'start', cfg: { mode: cfg.mode, diff: cfg.diff, map: cfg.map, who: 'host' }, who }); this.begin(cfg, who, 0); },
   friendLeft() {
-    if (this.role === 'guest') return this.toMenu('The host left the game.');
+    if (this.role === 'guest') return this.toMenu('The other player left.');
     if (this.role !== 'host' || this.phase === 'menu') return; const p = this.w.players[1];
-    this.role = null; Net.close(); if (this.phase === 'over') return UI.toast('Your friend left.'); if (p) { p.ai = new Bot(p, 1); p.ch = false; p.name += ' (bot)'; UI.toast('Your friend left. A bot takes over.', 4500); if (this.pend && !this.pend.done[1]) this.choose(1, pick(this.pend.ids[1])); }
-  },
-  join(code) {
-    this.role = 'guest'; UI.dialog('Joining room ' + code, [el('p', { text: 'Connecting to your friend…' }), el('div', { cls: 'row' }, UI.btn('Cancel', () => this.toMenu()))]);
-    Net.join(code, { join: () => Net.send({ k: 'hi', name: Store.d.name, skin: Store.d.skin }), data: m => { try { this.onGuest(m); } catch (e) { console.error('Bad message from host', e); } }, close: () => { if (this.role === 'guest') this.toMenu('The connection to your friend closed.'); }, error: t => this.toMenu(t) });
+    this.role = null; Net.close(); if (this.phase === 'over') return UI.toast('The other player left.'); if (p) { p.ai = new Bot(p, 1); p.ch = false; p.name += ' (bot)'; UI.toast(p.name.replace(' (bot)', '') + ' left. A bot takes over.', 4500); if (this.pend && !this.pend.done[1]) this.choose(1, pick(this.pend.ids[1])); }
   },
   onGuest(m) {
     this.quiet = 0; if (m.k === 'ping') return;
     const w = this.w;
-    if (m.k === 'full') return this.toMenu('That room is already full.');
     if (m.k === 'start') { if (!MODES[m.cfg.mode]) return; return this.begin(m.cfg, m.who.slice(0, 2), 1); }
     if (m.k === 'bye') return this.friendLeft(); if (this.phase === 'menu') return;
     if (m.k === 's') { Net.unpack(w, m, this.me, this); this.nextUp = m.nu; for (const [i, t] of m.l) { if (t === -1) w.crumbs.set(i, { t: 1, st: 0 }); else { w.tiles[i] = t; w.crumbs.delete(i); } } runFx(m.x); if (this.phase === 'count' && this.count <= 0) this.phase = 'play'; }
     else if (m.k === 'up') { const p = w.players[m.i]; if (p) { p.upList = m.l.filter(id => UP[id]); p.up = {}; p.upList.forEach(id => { p.up[id] = 1; }); w.recalc(p); } }
-    else if (m.k === 'pick') { this.phase = 'pick'; Input.reset(); UI.pick(m.ids.filter(i => UP[i]).slice(0, 7), m.title, 'The game waits for both of you.', id => { this.seen(id); Net.send({ k: 'picked', id }); UI.pickNote('Waiting for your friend…'); }, m.rr ? () => Net.send({ k: 'reroll' }) : null); }
+    else if (m.k === 'pick') { this.phase = 'pick'; Input.reset(); UI.pick(m.ids.filter(i => UP[i]).slice(0, 7), m.title, 'The game waits for both of you.', id => { this.seen(id); Net.send({ k: 'picked', id }); UI.pickNote('Waiting for the other player…'); }, m.rr ? () => Net.send({ k: 'reroll' }) : null); }
     else if (m.k === 'go') { UI.pickHide(); this.phase = 'play'; this.hist.length = 0; }
     else if (m.k === 'over') { this.phase = 'over'; this.results(m); }
   },
@@ -98,7 +99,7 @@ const game = {
     const q = this.pend; if (!q || q.done[i] || !q.ids[i].includes(id)) return; q.done[i] = true; const p = this.w.players[i]; giveUpgrade(this.w, p, id); let extra = '';
     if (p.up.twofer && id !== 'twofer' && ++p.picksN % 2 === 0) { const rest = q.ids[i].filter(x => x !== id && canTake(p, UP[x], this.w.map.feat)); if (rest.length) { extra = pick(rest); giveUpgrade(this.w, p, extra); if (i === this.me) UI.toast('Two for One: you also get ' + UP[extra].n, 3200); } }
     if (this.role === 'host') Net.send({ k: 'up', i, l: p.upList });
-    if (i !== this.me && this.w.players.length > 1) { const s = p.name + ' took ' + UP[id].n + (extra ? ' and ' + UP[extra].n : ''); if (q.done[this.me]) UI.toast(s, 2600); else UI.pickNote(s + '.'); } if (q.done.every(Boolean)) { this.pend = null; setTimeout(() => { if (this.phase !== 'pick') return; UI.pickHide(); this.phase = 'play'; if (this.role === 'host') Net.send({ k: 'go' }); }, 420); } else if (i === this.me) UI.pickNote('Waiting for your friend…');
+    if (i !== this.me && this.w.players.length > 1) { const s = p.name + ' took ' + UP[id].n + (extra ? ' and ' + UP[extra].n : ''); if (q.done[this.me]) UI.toast(s, 2600); else UI.pickNote(s + '.'); } if (q.done.every(Boolean)) { this.pend = null; setTimeout(() => { if (this.phase !== 'pick') return; UI.pickHide(); this.phase = 'play'; if (this.role === 'host') Net.send({ k: 'go' }); }, 420); } else if (i === this.me) UI.pickNote('Waiting for the other player…');
   },
 
   // ---- pause and results ----
@@ -113,7 +114,7 @@ const game = {
     else { const win = m.win === this.me; title = win ? 'You win the duel' : `${w.players[1 - this.me].name} wins`; if (win) b[key] = (b[key] || 0) + 1; body = [st('Knockouts', `${me.ko} : ${m.p[1 - this.me].ko}`), st('Match time', fmtTime(m.c)), st('Top speed', Math.round(me.v / T) + ' m/s')]; Snd.play(win ? 'win' : 'lose'); }
     Store.save(); const btns = [], guest = this.role === 'guest', again = cfg => this.role === 'host' ? this.startOnline(cfg) : (UI.cfg.course = cfg.mode === 'rush' ? +cfg.map.slice(6) : UI.cfg.course, this.begin(cfg, w.players.map((p, i) => ({ name: p.name, skin: p.skin, bot: i !== this.me })), 0)); const n = mode === 'rush' ? +this.cfg.map.slice(6) + 1 : 99;
     if (!guest) { if (n < COURSES.length) btns.push(UI.btn('Next: ' + COURSES[n][0], () => again({ ...this.cfg, map: 'course' + n }), true), UI.btn('Run it again', () => again(this.cfg))); else btns.push(UI.btn(mode === 'duel' ? 'Rematch' : 'Play again', () => again(this.cfg), true)); } btns.push(UI.btn('Main menu', () => this.toMenu()));
-    setTimeout(() => { if (this.phase !== 'over' || this.w !== w) return; const p = w.players[this.me]; UI.dialog(title, [el('p', { text: note }), el('div', { cls: 'stats' }, ...body), ...(guest ? [el('p', { text: 'Your friend can start the next round.' })] : []), ...(p.upList.length ? [el('b', { text: 'Your build' }), UI.ups(p)] : []), el('div', { cls: 'row' }, ...btns)]); }, 900);
+    setTimeout(() => { if (this.phase !== 'over' || this.w !== w) return; const p = w.players[this.me]; UI.dialog(title, [el('p', { text: note }), el('div', { cls: 'stats' }, ...body), ...(guest ? [el('p', { text: w.players[0].name + ' can start the next round.' })] : []), ...(p.upList.length ? [el('b', { text: 'Your build' }), UI.ups(p)] : []), el('div', { cls: 'row' }, ...btns)]); }, 900);
   },
 
   // ---- input actions ----
@@ -136,16 +137,23 @@ const game = {
     if (this.paused) sd = 0;
     if (!draw) { Fx.update(d); return; }
     // Drop resolution if this machine cannot keep up
-    this.fps = lerp(this.fps, d * 1000, .03); this.fpsT += d; if (Store.d.set.q === 'auto' && this.fpsT > 2.5) { this.fpsT = 0; if (this.fps > 23 && !Fx.lite) { Fx.lite = true; Fx.amount = .5; Fx.max = 420; } else if (this.fps > 23 && this.r.q > .8) { this.r.q = Math.max(.8, this.r.q - .25); this.r.resize(); } }
+    this.fps = lerp(this.fps, Math.min(36, d * 1000), .015); /* capped, so a single hiccup does not count as a slow phone */ this.fpsT += d; if (Store.d.set.q === 'auto' && this.fpsT > 2.5 && this.phase === 'play') { this.fpsT = 0; this.adapt(); }
     Fx.update(this.paused || this.phase === 'pick' ? 0 : Math.min(d, sd + d * .35)); const menu = this.phase === 'menu', mate = w.players.find((p, i) => i !== this.me && !p.dead);
     this.r.frame(this.paused || this.phase === 'pick' ? 0 : d, menu ? 0 : this.me, { menu, zoom: menu ? .8 : 1, shake: menu ? 0 : Store.d.set.shake, spect: mate, aim: Input.abDir() });
     if (menu) UI.hero(performance.now() / 1000); else UI.hud(this); Snd.slow = w.ts;
+  },
+  // One step down at a time. If a step does not help (a phone saving battery at 30 frames), it is taken back.
+  adapt() {
+    const r = this.r, t = this.tune || (this.tune = { was: 0, undo: null, rest: 0 }), low = TOUCH ? 1.4 : .9; if (t.rest-- > 0) return;
+    if (t.undo && this.fps > t.was * .93) { t.undo(); t.undo = null; t.rest = 20; return; } t.undo = null; if (this.fps < 20.5) return; t.was = this.fps;
+    if (r.q > low) { const q = r.q; r.q = Math.max(low, Math.min(r.q, r.dpr) - .3); r.resize(); t.undo = () => { r.q = q; r.resize(); }; }
+    else if (!Fx.lite) { const a = [Fx.amount, Fx.max]; Fx.lite = true; Fx.amount = .5; Fx.max = 420; t.undo = () => { Fx.lite = false; [Fx.amount, Fx.max] = a; }; }
   },
   // Heartbeat: notice within seconds when the other browser is gone
   beat(d) {
     if (!isOnline() || !Net.conn || !Net.conn.open || this.phase === 'menu') { this.quiet = 0; return; }
     this.quiet += d; if ((this.pingT = (this.pingT || 0) - d) <= 0) { this.pingT = 1; Net.send({ k: 'ping' }); }
-    if (this.quiet > 8) { this.quiet = 0; if (this.role === 'guest') this.toMenu('Lost the connection to your friend.'); else this.friendLeft(); }
+    if (this.quiet > 8) { this.quiet = 0; if (this.role === 'guest') this.toMenu('Lost the connection to the other player.'); else this.friendLeft(); }
   },
   sim(d, rdt) {
     const w = this.w, n = Math.max(1, Math.ceil(d / (this.fps > 22 ? .0172 : .0105))); for (let i = 0; i < n; i++) { for (const p of w.players) if (p.ai) p.ai.think(w, d / n); w.step(d / n); }
@@ -166,7 +174,9 @@ const game = {
     const w = this.w; if (this.phase !== 'play') return;
     if (w.mode === 'duel') { const i = w.players.findIndex(p => p.kos >= KOS); if (i >= 0) return this.finish({ win: i }); }
     if (w.mode === 'rush' && w.won) return this.finish({ win: 0 }); if (w.over) return this.finish({ win: -1 });
-    if (w.clock >= this.nextUp) { this.nextUp += UP_EVERY; return this.startPick('Choose an upgrade'); }
+    // Every kill brings the next upgrade closer
+    if (w.cut) { this.nextUp = Math.max(this.nextUp - w.cut, this.lastUp + UP_GAP); w.cut = 0; }
+    if (w.clock >= this.nextUp) { this.lastUp = w.clock; this.nextUp = w.clock + UP_EVERY; return this.startPick('Choose an upgrade'); }
     if (w.bonus > 0) { w.bonus--; this.startPick('Boss reward'); }
   },
   sendSnap(d) { this.snapT -= d; if (this.snapT > 0 || Net.busy()) return; this.snapT = 1 / 30; const m = Net.pack(this.w, this.ack); m.nu = this.nextUp; Net.sendSnap(m, this.netFx || [], this.netT || []); this.netFx = []; this.netT = []; },
@@ -202,7 +212,7 @@ const Input = {
     addEventListener('pointerup', up); addEventListener('pointercancel', up); cv.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('keydown', e => {
       if (e.target.matches('input:not([type=range])')) return; const k = e.code;
-      if (k === 'Escape' || k === 'KeyP') { if (game.phase === 'menu') { if (game.role) game.toMenu(); else UI.closeDialog(); } else if (game.phase === 'over' || game.phase === 'pick') return; else if ($('dlg').hidden) game.pause(); else game.resume(); return; }
+      if (k === 'Escape' || k === 'KeyP') { if (game.phase === 'menu') { if (game.role || Net.run) game.toMenu(); else UI.closeDialog(); } else if (game.phase === 'over' || game.phase === 'pick') return; else if ($('dlg').hidden) game.pause(); else game.resume(); return; }
       if (game.phase === 'pick' && k === 'KeyR' && !$('pickRe').hidden) { $('pickRe').click(); return; }
       if (game.phase === 'pick' && UI.pickCb && /^(Digit|Numpad)[1-7]$/.test(k)) { UI.pickCb(+k.slice(-1) - 1); return; }
       if (game.phase !== 'play' || !$('dlg').hidden) return; if (/^(Arrow|Space|Tab)/.test(k)) e.preventDefault(); if (e.repeat) return; Snd.init();

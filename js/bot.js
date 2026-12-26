@@ -36,7 +36,7 @@ class Bot {
       if (!g.rush) {
         const d = hyp(g.x + (g.vx || 0) * t * .6 - x, g.y + (g.vy || 0) * t * .25 - y);
         if (d < best) best = d;
-        if (d < (g.s || 20) + s + 6) { sc += g.soft ? 420 : 520 + Math.min(300, hyp(vx, vy) * .2); break; }
+        if (d < (g.s || 20) + s + 6) { sc += g.soft ? 420 : 520 + Math.min(300, hyp(vx, vy) * .3); break; }
       }
       for (const k of w.picks) if (hyp(k.x - x, k.y - y) < 46) { sc += 5; break; }
       if (landed) break;
@@ -62,8 +62,8 @@ class Bot {
     if (p.shN > 0 && p.shT <= 0 && p.inv <= 0) {
       let th = null;
       for (const q of w.projs) if (q.team !== p.team && hyp(q.x - p.x, q.y - p.y) < 110 && (p.x - q.x) * q.vx + (p.y - q.y) * q.vy > 0) { th = 'j' + q.id; break; }
-      if (!th) for (const e of w.foes(p.team)) if (!e.dead && !e.pile && hyp(e.x - p.x, e.y - p.y) < e.s + 95 && (e.isP ? hyp(e.vx, e.vy) > 800 && hyp(e.vx, e.vy) > hyp(p.vx, p.vy) * 1.1 : e.lunge || e.tele > 0 && e.tele < .1)) { th = 'e' + (e.isP ? 'p' + Math.floor(w.t * 2) : e.id + Math.floor(w.t)); break; }
-      if (!th) { const t = w.at(p.x + p.vx * .09, p.y + p.vy * .09 + p.s); if (t === LAVA || t === ACID || isSpike(t)) th = 'h' + Math.floor(w.t * 1.5); }
+      if (!th) for (const e of w.foes(p.team)) if (!e.dead && !e.pile && hyp(e.x - p.x, e.y - p.y) < e.s + 95 && (e.isP ? hyp(e.vx, e.vy) > 520 && hyp(e.vx, e.vy) > hyp(p.vx, p.vy) * 1.1 : e.lunge || e.tele > 0 && e.tele < .1)) { th = 'e' + (e.isP ? 'p' + Math.floor(w.t * 2) : e.id + Math.floor(w.t)); break; }
+      if (!th) { const t = w.at(p.x + p.vx * .13, p.y + p.vy * .13 + p.s); if (t === LAVA || t === ACID || isSpike(t)) th = 'h' + Math.floor(w.t * 1.5); }
       if (th && !this.seen.has(th)) { this.seen.add(th); if (this.seen.size > 60) this.seen.clear(); if (chance(this.react)) w.shield(p); }
     }
     if (this.abT <= 0 && !g.rush && !g.soft && p.abil.length && hyp(g.x - p.x, g.y - p.y) < 620) { const i = randi(0, p.abil.length - 1); if (p.abil[i].n > 0) w.ability(p, i); this.abT = [5, 2.6, 1.2][this.lv]; }
@@ -77,7 +77,7 @@ class Bot {
     }
     const flee = p.ground && this.lv && this.unsafe(w, p.x, p.y);
     if ((this.cd > 0 && !(flee && this.cd < this.wait * .8)) || p.slings <= 0 && !(p.freeT > 0)) return;
-    if (!p.ground && p.vy < -250 && hyp(p.vx, p.vy) > 600 && this.lv < 2) return;
+    if (!p.ground && p.vy < -170 && hyp(p.vx, p.vy) > 400 && this.lv < 2) return;
     if (g.rush) { const k = Math.floor(p.x / 150) + ',' + Math.floor(p.y / 150); this.visit.set(k, (this.visit.get(k) || 0) + 1); }
     let b = null, bs = -1e9;
     const n = 18, base = Math.atan2(g.y - p.y - 90, g.x - p.x), opts = [];
@@ -85,7 +85,7 @@ class Bot {
     for (const o of [-.35, -.18, 0, .18]) opts.push([base + o, 1], [base + o, 2]);
     for (const [a, pw] of opts) {
       const ax = Math.cos(a), ay = Math.sin(a); if (p.ground && ay > .3) continue;
-      const s = this.score(w, ax, ay, pw === 2 ? 2200 : 480 + 1120 * pw, g) + rand(30);
+      const s = this.score(w, ax, ay, slingV(pw, pw === 2 ? 1 : 0), g) + rand(30);
       if (s > bs) { bs = s; b = { ax, ay, pw: Math.min(1, pw), ov: pw === 2 }; }
     }
     if (!b || (bs < -420 && p.ground && !flee)) { this.cd = .25; return; }

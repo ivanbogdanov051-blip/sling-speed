@@ -1,8 +1,8 @@
 'use strict';
-// 1500 upgrades =
+// 1600 upgrades =
 //   120 core upgrades       (rewrite how slinging, walls, shields, hits work; many need a parent)
 //   20 fusions              (only offered once you own both parents)
-//   32 abilities + 128 evolutions of them
+//   52 abilities + 208 evolutions of them
 //   600 reactions           (24 triggers x 25 effects, e.g. "wall bounce" -> "black hole")
 //   600 reaction evolutions (only offered once you own that exact reaction)
 const RAR = [
@@ -178,7 +178,8 @@ const MODS = {
   surge: ['Surge', 'Your next sling after casting is instantly overcharged.', 1],
 };
 
-// ---- Abilities. cast(world, player, aimx, aimy, m) where m(flag) tells if an evolution is owned
+// ---- Abilities. cast(world, player, aimx, aimy, m) where m(flag) tells if an evolution is owned.
+// A cast that returns false found no target and costs nothing.
 const ABIL = {
   hook: {
     n: 'Grapple Hook', r: 1, cd: 4, d: 'Fire a hook. It pulls you to walls and yanks enemies to you.', mods: ['refuel', 'twin'],
@@ -193,7 +194,7 @@ const ABIL = {
       w.fx('tele', ox, oy, '#8fd6ff');
       const d = w.clearRay(p, ax, ay, 340); p.x += ax * d; p.y += ay * d;
       if (m('swap')) { const t = w.nearest(p.team, p.x, p.y, 200); if (t && !t.boss) { const tx = t.x, ty = t.y; t.x = ox; t.y = oy; p.x = tx; p.y = ty; w.status(t, 'stun', 1.5, p); } }
-      p.vx = ax * 700; p.vy = ay * 700; p.inv = Math.max(p.inv, .25);
+      p.vx = ax * 500; p.vy = ay * 500; p.inv = Math.max(p.inv, .25);
       if (m('bomb')) { w.blast(ox, oy, 150, 30, p); w.blast(p.x, p.y, 150, 30, p); }
       w.fx('tele', p.x, p.y, '#8fd6ff');
     },
@@ -206,7 +207,7 @@ const ABIL = {
   slam: {
     n: 'Ground Slam', r: 1, cd: 6, d: 'Dive straight down and crack the ground on impact.', mods: ['guard', 'fx:frost'],
     ev: { spike: ['Crystal Fountain', 2, 'The impact fires a fountain of crystal shards upward.'], up: ['Trampoline Slam', 2, 'You rebound sky-high with every sling refilled.'] },
-    cast(w, p) { p.slamT = 1.5; p.vx *= .15; p.vy = 2300; p.dashT = 0; p.inv = Math.max(p.inv, .3); w.fx('sling', p.x, p.y, 0, 1, 1); },
+    cast(w, p) { p.slamT = 1.5; p.vx *= .15; p.vy = 2100; p.dashT = 0; p.inv = Math.max(p.inv, .3); w.fx('sling', p.x, p.y, 0, 1, 1); },
   },
   giant: {
     n: 'Colossus Form', r: 3, cd: 16, d: 'Grow huge for 5 seconds and crush enemies by touching them.', mods: ['guard', 'fx:shock'],
@@ -228,7 +229,7 @@ const ABIL = {
     ev: { bnc: ['Trick Shot', 3, 'The beam ricochets off three walls.'], back: ['Backblast', 2, 'An explosion goes off behind you and doubles the recoil.'] },
     cast(w, p, ax, ay, m) {
       w.beam(p.x, p.y, ax, ay, 48, p, { bnc: m('bnc') ? 3 : 0, w: 16 });
-      const b = m('back') ? 1700 : 850; p.vx = -ax * b; p.vy = -ay * b;
+      const b = m('back') ? 1250 : 620; p.vx = -ax * b; p.vy = -ay * b;
       if (m('back')) w.blast(p.x - ax * 60, p.y - ay * 60, 150, 26, p);
     },
   },
@@ -363,7 +364,7 @@ const ABIL = {
   bumper: {
     n: 'Bumper Mode', r: 2, cd: 13, d: 'For 6 seconds you bounce off everything, faster every time, and each bounce shoves enemies back.', mods: ['guard', 'fx:star'],
     ev: { zap: ['Tesla Bumpers', 3, 'Each bounce fires chain lightning.'], disc: ['Tilt', 3, 'Each bounce spits out a ricochet disc.'] },
-    cast(w, p) { p.bumpT = 6; if (hyp(p.vx, p.vy) < 900) { p.vy = -1100; p.ground = false; } w.fx('ring', p.x, p.y, 160, '#ff8ad6'); },
+    cast(w, p) { p.bumpT = 6; if (hyp(p.vx, p.vy) < 600) { p.vy = -780; p.ground = false; } w.fx('ring', p.x, p.y, 160, '#ff8ad6'); },
   },
   leech: {
     n: 'Life Leech', r: 2, cd: 12, d: 'Tether the 3 nearest enemies for 3.5 seconds and drain their life into yours.', mods: ['reap', 'guard'],
@@ -382,6 +383,131 @@ const ABIL = {
     n: 'Runaway Saw', r: 1, cd: 7, d: 'Release a saw that races along the floor, turning at walls, for 7 seconds.', mods: ['twin', 'echo'],
     ev: { grow: ['Hungry Saw', 2, 'It grows with every enemy it cuts.'], two: ['Both Ways', 1, 'A second saw runs in the other direction.'] },
     cast(w, p, ax, ay, m) { for (const d of m('two') ? [1, -1] : [1]) w.zone({ k: 'saw', x: p.x, y: p.y, vx: (ax < 0 ? -1 : 1) * d * 540, vy: ay * 400, r: 24, life: 7, src: p, dmg: 19, grow: m('grow') }); },
+  },
+  mind: {
+    n: 'Mind Control', r: 3, cd: 16, d: 'Take over the two nearest enemies. They fight for you for 14 seconds, then drop dead.', mods: ['reap', 'fx:heal'],
+    ev: { mob: ['Mob Mentality', 3, 'Takes over five enemies at once.'], boom: ['Sleeper Agents', 2, 'Your puppets explode when they drop.'] },
+    cast(w, p, ax, ay, m) {
+      const l = w.near(p.team, p.x, p.y, 750).filter(e => !e.isP && !e.boss).sort((a, b) => hyp(a.x - p.x, a.y - p.y) - hyp(b.x - p.x, b.y - p.y)).slice(0, m('mob') ? 5 : 2); if (!l.length) return false;
+      for (const e of l) { e.team = p.team; e.src = p; e.ttl = 14; e.boom = m('boom'); e.pile = 0; e.lunge = 0; e.tele = 0; e.hp = e.maxhp; w.fx('tie', p.x, p.y, e.x, e.y, '#5dffa0'); w.fx('tele', e.x, e.y, '#5dffa0'); } w.foeC = null;
+    },
+  },
+  potato: {
+    n: 'Hot Potato', r: 2, cd: 7, d: 'Stick a bomb on an enemy. If it dies first, the bomb hops to the next one and gets stronger.', mods: ['twin', 'echo'],
+    ev: { two: ['Double Potato', 2, 'Sticks bombs on two enemies.'], pass: ['Pass It On', 3, 'After blowing up, the bomb jumps to one more enemy.'] },
+    cast(w, p, ax, ay, m) { const l = w.aimed(p, ax, ay, 850, m('two') ? 2 : 1); if (!l.length) return false; for (const e of l) { w.fx('tie', p.x, p.y, e.x, e.y, '#ff9a3d'); w.zone({ k: 'potato', x: e.x, y: e.y, r: 15, life: 2.8, src: p, dmg: 50, tgt: e, pass: m('pass') ? 1 : 0 }); } },
+  },
+  swing: {
+    n: 'Swing Line', r: 1, cd: 6, d: 'Throw a rope and swing from it for 4 seconds, even from thin air. A sling lets go.', mods: ['twin', 'guard'],
+    ev: { cut: ['Razor Wire', 2, 'The rope slices every enemy it sweeps through.'], whip: ['Whiplash', 2, 'Letting go of the rope is always an overcharged sling.'] },
+    cast(w, p, ax, ay) {
+      if (ay > -.3) [ax, ay] = norm(ax < 0 ? -.7 : .7, -.7); const far = w.ray(p.x, p.y, ax, ay, 640), d = far < 630 ? far : 440, v = Math.max(hyp(p.vx, p.vy) * 1.15, 700), dir = (Math.abs(p.vx) > 120 ? p.vx : ax) < 0 ? -1 : 1;
+      p.rx = p.x + ax * d; p.ry = p.y + ay * d; p.rl = Math.max(110, d - 12); p.ropeT = 4; p.vx = -ay * dir * v; p.vy = Math.abs(ax) * (ax * dir > 0 ? 1 : -1) * v * .5; p.ground = false; p.slings = p.maxSlings; w.fx('tie', p.x, p.y, p.rx, p.ry, '#ffe9b8'); w.fx('spark', p.rx, p.ry, '#ffe9b8', 10);
+    },
+  },
+  yoyo: {
+    n: 'Killer Yo-Yo', r: 1, cd: 6, d: 'Flick out a heavy yo-yo that hangs in place, grinds enemies up, then snaps back.', mods: ['echo', 'reap'],
+    ev: { big: ['Walk the Dog', 2, 'A giant yo-yo that drags enemies into it.'], two: ['Two-Handed', 2, 'Throws a second yo-yo behind you.'] },
+    cast(w, p, ax, ay, m) { for (const s of m('two') ? [1, -1] : [1]) { const d = w.clearRay(p, ax * s, ay * s, s > 0 ? clamp(hyp(p.cx - p.x, p.cy - p.y), 180, 380) : 260); w.zone({ k: 'yoyo', x: p.x, y: p.y, tx: p.x + ax * s * d, ty: p.y + ay * s * d, x2: p.x, y2: p.y, r: m('big') ? 58 : 32, life: 2.6, src: p, dmg: 8, big: m('big') }); } },
+  },
+  shark: {
+    n: 'Land Shark', r: 3, cd: 13, d: 'A square shark swims through the ground for 8 seconds and leaps up to bite enemies.', mods: ['reap', 'fx:frost'],
+    ev: { two: ['Feeding Frenzy', 3, 'Two sharks hunt together.'], eat: ['Shared Meal', 2, 'Every bite heals you.'] },
+    cast(w, p, ax, ay, m) { const y = p.y + w.ray(p.x, p.y, 0, 1, 900); for (let i = 0; i < (m('two') ? 2 : 1); i++) w.zone({ k: 'shark', x: p.x + i * 90, y, y2: y, r: 36, life: 8, src: p, dmg: 34, tk: .3 + i * .4, eat: m('eat') }); },
+  },
+  piano: {
+    n: 'Grand Piano', r: 2, cd: 8, d: 'Drop a grand piano on the enemy you aim at. It flattens everything under it.', mods: ['twin', 'fx:shock'],
+    ev: { notes: ['Swan Song', 2, 'The wreck bursts into eight homing notes.'], two: ['Duet', 3, 'A second piano drops on another enemy.'] },
+    cast(w, p, ax, ay, m) { const l = w.aimed(p, ax, ay, 950, m('two') ? 2 : 1); if (!l.length) l.push({ x: p.cx, y: p.cy, none: 1 }); l.forEach((e, i) => w.after(i * .25, () => w.zone({ k: 'piano', x: e.x, y: Math.max(40, e.y - 540), y2: e.y, vy: 120, r: 56, life: 3, src: p, dmg: 64, tgt: e.none ? null : e, notes: m('notes') }))); },
+  },
+  bees: {
+    n: 'Bee Grenade', r: 1, cd: 7, d: 'Throw a hive. It bursts into eight angry bees that hunt enemies down.', mods: ['twin', 'echo'],
+    ev: { honey: ['Honey Trap', 2, 'The hive leaves a sticky puddle that holds enemies in place.'], queen: ['Queen Bee', 3, 'Fourteen bees that live twice as long.'] },
+    cast(w, p, ax, ay, m) { w.shoot({ k: 'hive', x: p.x, y: p.y, vx: ax * 1050, vy: ay * 1050 - 160, g: 1300, r: 15, dmg: 14, src: p, life: 3, bees: m('queen') ? 14 : 8, queen: m('queen'), honey: m('honey') }); },
+  },
+  smoke: {
+    n: 'Smoke Bomb', r: 1, cd: 10, d: 'Vanish in a cloud for 5 seconds. Enemies cannot find you inside it, and rams from the smoke deal triple damage.', mods: ['refuel', 'surge'],
+    ev: { gas: ['Mustard Gas', 2, 'The smoke eats away at enemies inside.'], cloak: ['Walking Cloud', 3, 'The cloud follows you.'] },
+    cast(w, p, ax, ay, m) { w.zone({ k: 'smoke', x: p.x, y: p.y, r: m('cloak') ? 170 : 225, life: 5, src: p, dmg: 6, gas: m('gas'), blue: m('gas') ? 1 : 0, follow: m('cloak') ? 1 : 0 }); w.fx('ring', p.x, p.y, 200, '#d9d2f0'); },
+  },
+  breath: {
+    n: 'Dragon Breath', r: 2, cd: 9, d: 'Breathe a cone of fire wherever you aim for 2.5 seconds.', mods: ['guard', 'reap'],
+    ev: { ice: ['Frost Dragon', 3, 'You breathe a blizzard that freezes enemies solid.'], long: ['Elder Dragon', 3, 'Reaches almost twice as far and burns up enemy shots.'] },
+    cast(w, p, ax, ay, m) { w.zone({ k: 'breath', x: p.x, y: p.y, a: Math.atan2(ay, ax), r: m('long') ? 520 : 300, life: 2.5, src: p, dmg: 7, follow: 1, blue: m('ice') ? 1 : 0, eat: m('long') }); },
+  },
+  jelly: {
+    n: 'Jelly Cube', r: 1, cd: 9, d: 'Drop a giant jelly cube. You bounce off it with every sling refilled. Enemies get stuck inside.', mods: ['surge', 'twin'],
+    ev: { sour: ['Sour Jelly', 2, 'The jelly dissolves whoever is stuck in it.'], split: ['Jelly Babies', 2, 'It splits into three small cubes when it melts.'] },
+    cast(w, p, ax, ay, m) { const d = w.clearRay(p, ax, ay, 150); w.zone({ k: 'jelly', x: p.x + ax * d, y: p.y + ay * d, r: 66, life: 9, src: p, dmg: m('sour') ? 34 : 9, split: m('split'), blue: m('sour') ? 1 : 0 }); p.jelT = .35; },
+  },
+  slots: {
+    n: 'Slot Machine', r: 3, cd: 9, d: 'Spin three reels and unleash whatever they land on. Two of a kind hit harder. Three is a jackpot.', mods: ['echo', 'reap'],
+    ev: { reel: ['Fourth Reel', 3, 'The machine has one more reel.'], house: ['House Money', 3, 'Every spin also pays out a power-up.'] },
+    cast(w, p, ax, ay, m) {
+      const L = ['blast', 'missile', 'gold', 'frost', 'heal', 'meteor'], n = m('reel') ? 4 : 3, l = Array.from({ length: n }, () => randi(0, 5)); w.zone({ k: 'slots', x: p.x, y: p.y, r: n, life: 1.7, src: p, follow: 1, n: l.reduce((a, v) => a * 6 + v, 0) });
+      w.after(.8, () => { if (p.dead) return; for (const i of new Set(l)) { const c = l.filter(v => v === i).length; EFFECTS[L[i]].f(w, p, p.x, p.y, ax, ay, [0, .9, 1.7, 3, 4][c], c > 1); if (c > 2) { w.fx('text', p.x, p.y - 80, 'Jackpot', '#ffd166'); w.dropPick(p.x - 40, p.y - 40); w.dropPick(p.x + 40, p.y - 40); } } if (m('house')) w.dropPick(p.x, p.y - 50); });
+    },
+  },
+  cannon: {
+    n: 'Human Cannonball', r: 2, cd: 7, d: 'Fire yourself in a dead straight line, untouchable, and explode on the first thing you hit.', mods: ['refuel', 'surge'],
+    ev: { again: ['Encore', 3, 'After each hit you fire yourself at the next enemy, up to three more times.'], big: ['Big Bang Theory', 3, 'The explosion is half as wide again and much stronger.'] },
+    cast(w, p, ax, ay, m) { p.cannT = .9; p.cannN = m('again') ? 3 : 0; p.cannB = m('big'); p.cvx = p.vx = ax * 1650; p.cvy = p.vy = ay * 1650; p.ground = false; p.ropeT = p.dashT = p.slamT = 0; p.inv = Math.max(p.inv, 1); w.fx('boom', p.x, p.y, 90, '#ffd166'); },
+  },
+  polar: {
+    n: 'Polarity', r: 2, cd: 9, d: 'Magnetise every enemy near you. They pair up and slam into each other.', mods: ['reap', 'fx:chain'],
+    ev: { boom: ['Critical Mass', 3, 'Each pair explodes when it meets.'], stick: ['Stuck Together', 2, 'The pairs stay stunned for 3 seconds.'] },
+    cast(w, p, ax, ay, m) {
+      const l = w.near(p.team, p.x, p.y, 950).filter(e => !e.isP && !e.boss).slice(0, 16); if (!l.length) return false; w.fx('ring', p.x, p.y, 300, '#6fb7ff');
+      while (l.length > 1) { const a = l.shift(); let j = 0; l.forEach((q, i) => { if (hyp(q.x - a.x, q.y - a.y) < hyp(l[j].x - a.x, l[j].y - a.y)) j = i; }); w.zone({ k: 'polar', x: a.x, y: a.y, r: 20, life: 1.5, src: p, dmg: 36, e1: a, e2: l.splice(j, 1)[0], boom: m('boom'), stick: m('stick') }); }
+      if (l.length) { w.hurt(l[0], 24, p); w.kb(l[0], ...norm(p.x - l[0].x, p.y - l[0].y), 1100, p); }
+    },
+  },
+  plant: {
+    n: 'Man-Eater', r: 2, cd: 11, d: 'Plant a hungry flower that bites enemies for 14 seconds and grows with every meal.', mods: ['twin', 'fx:acid'],
+    ev: { spit: ['Spitting Bloom', 2, 'It spits acid at enemies it cannot reach.'], seed: ['Perennial', 2, 'When it wilts, three seedlings sprout.'] },
+    cast(w, p, ax, ay, m) { const d = w.clearRay(p, ax, ay, 90); w.zone({ k: 'plant', x: p.x + ax * d, y: p.y + ay * d, r: 26, life: 14, src: p, dmg: 32, fall: 1, spit: m('spit'), seed: m('seed') }); },
+  },
+  ufo: {
+    n: 'Abduction', r: 3, cd: 14, d: 'Call a UFO for 7 seconds. It beams enemies up and drops them from great height.', mods: ['reap', 'guard'],
+    ev: { big: ['Mothership', 3, 'A beam twice as wide.'], probe: ['Souvenirs', 3, 'Dropped enemies often lose a power-up.'] },
+    cast(w, p, ax, ay, m) { w.zone({ k: 'ufo', x: p.x, y: p.y - 240, r: m('big') ? 130 : 66, life: 7, src: p, dmg: 7, probe: m('probe') }); },
+  },
+  disco: {
+    n: 'Disco Ball', r: 3, cd: 14, d: 'Hang up a disco ball. For 6 seconds enemies can only dance, and every beat hurts them.', mods: ['refuel', 'fx:star'],
+    ev: { beam: ['Light Show', 3, 'Every beat, lasers hit the three nearest dancers.'], finale: ['Drop the Bass', 3, 'The last beat is an enormous explosion.'] },
+    cast(w, p, ax, ay, m) { w.zone({ k: 'disco', x: p.x, y: p.y - w.clearRay(p, 0, -1, 110), r: 340, life: 6, src: p, dmg: 6, beam: m('beam'), fin: m('finale') }); },
+  },
+  pinata: {
+    n: 'Piñata', r: 2, cd: 9, d: 'Turn an enemy into a helpless piñata. Every hit knocks out coins, and breaking it drops a power-up.', mods: ['twin', 'reap'],
+    ev: { candy: ['Candy Bomb', 2, 'It bursts into a storm of coins.'], party: ['Birthday Party', 3, 'Turns three enemies at once.'] },
+    cast(w, p, ax, ay, m) { const l = w.aimed(p, ax, ay, 750, m('party') ? 3 : 1); if (!l.length) return false; for (const e of l) { w.fx('tele', e.x, e.y, '#ff8ad6'); w.fx('tie', p.x, p.y, e.x, e.y, '#ff8ad6'); w.status(e, 'stun', 6, p); if (!e.isP) { e.pin = 1; e.pinC = m('candy'); } } },
+  },
+  overtime: {
+    n: 'Double Time', r: 2, cd: 15, d: 'For 8 seconds every kill takes 10 seconds off your next upgrade instead of 5.', mods: ['surge', 'fx:shock'],
+    ev: { cash: ['Time Is Money', 3, 'Casting it takes 5 seconds off right away.'], rush: ['Rush Hour', 2, 'Your slings are free while it lasts.'] },
+    cast(w, p, ax, ay, m) { p.dblT = 8; if (m('cash')) w.cut += 5; if (m('rush')) p.freeT = Math.max(p.freeT, 8); w.fx('ring', p.x, p.y, 170, '#ffd166'); w.fx('text', p.x, p.y - 60, 'Double time', '#ffd166'); },
+  },
+  sword: {
+    n: "Giant's Sword", r: 2, cd: 5, d: 'Swing a sword four times your size. It cuts everything around you and bats shots back.', mods: ['refuel', 'reap'],
+    ev: { back: ['Backswing', 2, 'It swings straight back the other way.'], wave: ['Sword Wave', 3, 'Each swing throws a cutting wave across the map.'] },
+    cast(w, p, ax, ay, m) {
+      const go = dir => { if (p.dead) return; const [x, y] = w.aimDir(p); w.zone({ k: 'sword', x: p.x, y: p.y, a0: Math.atan2(y, x), a: Math.atan2(y, x) - 2.1 * dir, dir, r: 245, life: .36, src: p, dmg: 44, follow: 1, h: [] }); w.fx('swing', p.x, p.y, x < 0 ? -1 : 1); if (m('wave')) w.shoot({ k: 'crescent', x: p.x, y: p.y, vx: x * 1150, vy: y * 1150, r: 36, dmg: 26, prc: 99, ghost: 1, src: p, life: .9 }); };
+      go(ax < 0 ? -1 : 1); if (m('back')) w.after(.42, () => go(ax < 0 ? 1 : -1));
+    },
+  },
+  mole: {
+    n: 'Mole Hole', r: 2, cd: 8, d: 'Dig in, then burst out of the ground under the nearest enemy and launch everyone there.', mods: ['guard', 'refuel'],
+    ev: { three: ['Whack-a-Mole', 3, 'You pop up three times under different enemies.'], sink: ['Sinkhole', 2, 'The hole you leave behind sucks enemies in.'] },
+    cast(w, p, ax, ay, m) {
+      let last = null; const dig = k => {
+        p.digT = .5; p.ropeT = p.cannT = 0; p.inv = Math.max(p.inv, 1); w.fx('break', p.x, p.y + p.s); if (m('sink')) w.zone({ k: 'hole', x: p.x, y: p.y, r: 210, life: 1.3, src: p, dmg: 11 });
+        w.after(.42, () => {
+          if (p.dead) return; const ox = p.x, oy = p.y, t = w.nearest(p.team, p.x, p.y, 1200, last); last = t; if (t) { p.x = t.x; p.y = t.y; for (let q = 0; q < 6 && w.hits(p.x, p.y, p.s); q++) p.y -= 8; if (w.hits(p.x, p.y, p.s)) { p.x = ox; p.y = oy; } } else { const d = w.clearRay(p, ax, ay, 420); p.x += ax * d; p.y += ay * d; }
+          p.digT = 0; w.blast(p.x, p.y + 10, 190, 36, p, { c: '#d8b48a' }); w.fx('break', p.x, p.y + p.s); for (const e of w.near(p.team, p.x, p.y, 190)) if (!e.isP && !e.boss) { e.vy = -1250 / Math.sqrt(e.m); e.kbT = 1.2; e.slamX = 2; e.by = p; } p.vx = 0; p.vy = -720; p.slings = p.maxSlings;
+          if (k > 1) w.after(.2, () => { if (!p.dead) dig(k - 1); });
+        });
+      }; dig(m('three') ? 3 : 1);
+    },
   },
 };
 
@@ -512,7 +638,7 @@ const CORE = [
   ['lastgasp', 'Shield Burst', 2, 'shield', 'When your shield runs out it explodes.'],
   ['slipshield', 'Slipshield', 1, 'shield', 'Raising your shield refills all your slings.'],
   ['reactive', 'Reactive Armour', 2, 'shield', 'Every 12 seconds, the next hit is ignored completely.'],
-  ['secondwind', 'Second Wind', 1, 'heart', 'After 5 seconds without being hurt you start to heal.'],
+  ['secondwind', 'Second Wind', 1, 'heart', 'After 5 seconds without being hurt you heal more than three times as fast.'],
   ['reroll', 'Loaded Dice', 2, 'gear', 'Once per choice you can swap all the cards for new ones.'],
   ['twofer', 'Two for One', 5, 'gear', 'Every second choice also gives you one of the cards you left behind.'],
 

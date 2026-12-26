@@ -35,11 +35,13 @@ function hexRgb(h) {
   const n = parseInt(h.slice(1), 16);
   return [n >> 16, (n >> 8) & 255, n & 255];
 }
-const rgba = (h, a) => { const c = hexRgb(h); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
-function mix(h1, h2, t) {
+// Both are called hundreds of times a frame with the same few values, so answers are kept
+const memo = f => { const m = new Map(); return (a, b, c) => { const k = a + b + '|' + (c === undefined ? '' : c); let v = m.get(k); if (v === undefined) { if (m.size > 3000) m.clear(); m.set(k, v = f(a, b, c)); } return v; }; };
+const rgba = (h, a) => rgbaM(h, Math.round(a * 100) / 100), rgbaM = memo((h, a) => { const c = hexRgb(h); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; });
+const mix = memo((h1, h2, t) => {
   const a = hexRgb(h1), b = hexRgb(h2);
   return '#' + a.map((v, i) => Math.round(lerp(v, b[i], t)).toString(16).padStart(2, '0')).join('');
-}
+});
 function fmtTime(s) {
   s = Math.max(0, s);
   return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');

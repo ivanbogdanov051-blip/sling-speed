@@ -1,60 +1,83 @@
 'use strict';
 // Online play over PeerJS (WebRTC). The host runs the whole simulation and streams snapshots.
 // The guest predicts its own square locally so slinging feels instant, then blends in corrections.
-const NET_PREFIX = 'slingspeed-2-'; // raise the number whenever the message format changes
-const PF = ['x', 'y', 'vx', 'vy', 's', 'hp', 'maxhp', 'bar', 'slings', 'maxSlings', 'shT', 'shCd', 'shMax', 'shN', 'shCap', 'inv', 'dashT', 'giantT', 'ghostT', 'flyT', 'overT', 'freeT', 'focus', 'ch', 'ax', 'ay', 'pw', 'over', 'ground', 'dead', 'down', 'rev', 'respT', 'score', 'kos', 'kills', 'deaths', 'combo', 'comboT', 'souls', 'volt', 'phoenix', 'nextOver', 'megaT', 'slamT', 'liq', 'wallN', 'bestV', 'spinT', 'rockT', 'bumpT', 'bones'];
+const NET_PREFIX = 'slingspeed-3-'; // raise the number whenever the message format changes
+const PF = ['x', 'y', 'vx', 'vy', 's', 'hp', 'maxhp', 'bar', 'slings', 'maxSlings', 'shT', 'shCd', 'shMax', 'shN', 'shCap', 'inv', 'dashT', 'giantT', 'ghostT', 'flyT', 'overT', 'freeT', 'focus', 'ch', 'ax', 'ay', 'pw', 'over', 'ground', 'dead', 'down', 'rev', 'respT', 'score', 'kos', 'kills', 'deaths', 'combo', 'comboT', 'souls', 'volt', 'phoenix', 'nextOver', 'megaT', 'slamT', 'liq', 'wallN', 'bestV', 'spinT', 'rockT', 'bumpT', 'bones', 'ropeT', 'rx', 'ry', 'rl', 'cannT', 'cvx', 'cvy', 'digT', 'smokeT', 'dblT'];
 const BOOLS = new Set(['ch', 'ground', 'dead', 'down', 'nextOver']);
 const PREDICTED = new Set(['x', 'y', 'vx', 'vy', 'ch', 'ax', 'ay', 'pw', 'over', 'focus', 'ground', 'liq']);
-const AFTER_ACK = new Set(['slings', 'spinT', 'rockT', 'bumpT', 'dashT', 'slamT', 'megaT', 'nextOver']);
+const AFTER_ACK = new Set(['slings', 'ropeT', 'cannT', 'spinT', 'rockT', 'bumpT', 'dashT', 'slamT', 'megaT', 'nextOver']);
 const ETYPES = Object.keys(ENEMY), STK = ['frz', 'burn', 'acid', 'slow', 'bub', 'flo', 'stun', 'gold'];
 const ZF = ['id', 'k', 'x', 'y', 'r', 'life', 'max', 'a', 'x2', 'y2', 'team', 'n', 'blue', 'vx', 'vy', 'follow', 'burn', 'age'];
 const JF = ['id', 'k', 'x', 'y', 'vx', 'vy', 'r', 'team', 'age'];
 const num = v => typeof v === 'number' ? r2(v) : v === true ? 1 : v === false || v == null ? 0 : v;
 
 const Net = {
-  peer: null, conn: null, role: null, code: '', on: null, ping: 0,
-  // cb: {ready(code), join(), data(msg), close(), error(text)}
-  host(cb) {
-    this.close(); this.role = 'host'; this.on = cb;
-    const code = Array.from({ length: 5 }, () => pick('ABCDEFGHJKLMNPQRSTUVWXYZ23456789'.split(''))).join('');
+  peer: null, conn: null, role: null, on: null, run: null,
+  // ---- finding someone to play with: no codes, no list, no account ----
+  // Everyone looking for the same game tries to claim the same well-known address. The first one gets it
+  // and waits there as host. For the next one the address is taken, so they connect to it instead.
+  // Once two players are connected the host gives the address up, and the next pair can use it.
+  // room: the mode for a public match, or the secret part of an invite link for a private one.
+  // cb: {wait(), join(role), data(msg), close(), error(text)}
+  find(room, cb) {
+    this.close(); this.on = cb;
     if (typeof Peer === 'undefined') return cb.error('The online library did not load.');
-    const peer = this.peer = new Peer(NET_PREFIX + code);
-    peer.on('open', () => { this.code = code; cb.ready(code); });
-    peer.on('connection', c => {
-      if (this.conn) { c.on('open', () => { c.send({ k: 'full' }); setTimeout(() => c.close(), 400); }); return; }
-      this.wire(c);
-    });
-    peer.on('error', e => { if (e.type === 'unavailable-id') this.host(cb); else cb.error(this.explain(e)); });
-    peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+    const run = this.run = {}, live = () => this.run === run && !this.conn, spots = 5; let spot = 0, fails = 0, timer = 0;
+    const address = () => NET_PREFIX + room + '-' + spot;
+    const go = (to, ms, f = claim) => { clearTimeout(timer); if (!live()) return; const p = this.peer; this.peer = null; if (p) p.destroy(); spot = to % spots; timer = setTimeout(() => { if (live()) f(); }, ms); };
+    const trouble = e => {
+      if (!live()) return;
+      if (e.type === 'browser-incompatible') return cb.error('This browser does not support direct connections.');
+      if (++fails > 5) return cb.error(e.type === 'network' ? 'Could not reach the matchmaking server. Check your connection.' : 'The matchmaking server is not answering. Try again in a minute.');
+      go(spot, 700 * fails);
+    };
+    const claim = () => {
+      const peer = this.peer = new Peer(address()), mine = () => this.peer === peer && live();
+      peer.on('open', () => {
+        if (!mine()) return; fails = 0; cb.wait();
+        // Waiting anywhere but the first spot: look again now and then, or two players could miss each other
+        if (spot) timer = setTimeout(() => { if (mine()) go(0, 0); }, 7000 + rand(5000));
+      });
+      peer.on('connection', c => {
+        if (!mine()) { c.on('open', () => { c.send({ k: 'full' }); setTimeout(() => c.close(), 400); }); return; }
+        clearTimeout(timer); this.wire(c, 'host', () => go(0, 200));
+        c.on('open', () => setTimeout(() => { if (this.peer === peer && this.conn === c) peer.disconnect(); }, 1500));
+      });
+      peer.on('error', e => { if (!mine()) return; if (e.type === 'unavailable-id') go(spot, 0, knock); else trouble(e); });
+      peer.on('disconnected', () => { if (mine() && !peer.destroyed) go(spot, 600); });
+    };
+    const knock = () => {
+      const peer = this.peer = new Peer(), mine = () => this.peer === peer && this.run === run; let hello = false;
+      peer.on('open', () => {
+        if (!mine()) return; const c = peer.connect(address(), { reliable: true, serialization: 'json' });
+        // Nobody answers: the player there has just vanished, so try the next spot
+        timer = setTimeout(() => { if (mine() && !hello) { this.conn = null; go(spot + 1, 0); } }, 7000);
+        c.on('data', m => { if (hello || !mine() || !m) return; hello = true; clearTimeout(timer); if (m.k === 'full') { this.conn = null; go(spot, 700 + rand(900)); } });
+        this.wire(c, 'guest', () => { if (mine() && !hello) go(spot, 500 + rand(500)); });
+      });
+      peer.on('error', e => { if (!mine() || hello) return; this.conn = null; if (e.type === 'peer-unavailable') go(spot, rand(100, 700)); else trouble(e); });
+    };
+    claim();
   },
-  join(code, cb) {
-    this.close(); this.role = 'guest'; this.on = cb; this.code = code;
-    if (typeof Peer === 'undefined') return cb.error('The online library did not load.');
-    const peer = this.peer = new Peer();
-    peer.on('open', () => this.wire(peer.connect(NET_PREFIX + code, { reliable: true, serialization: 'json' })));
-    peer.on('error', e => cb.error(this.explain(e)));
-  },
-  explain(e) {
-    return { 'peer-unavailable': 'No room with that code. Check it with your friend.', network: 'Could not reach the matchmaking server. Check your connection.', 'server-error': 'The matchmaking server is not answering. Try again in a minute.', 'browser-incompatible': 'This browser does not support direct connections.' }[e.type] || 'Connection problem: ' + e.type;
-  },
-  wire(c) {
-    this.conn = c;
-    const cb = this.on, wait = setTimeout(() => { if (!c.open) { cb.error('The connection timed out. A strict firewall may be blocking it.'); this.close(); } }, 15000);
-    c.on('open', () => { clearTimeout(wait); cb.join(); });
-    c.on('data', m => { if (this.conn === c && m && typeof m === 'object') cb.data(m); });
-    c.on('close', () => { clearTimeout(wait); if (this.conn === c) { this.conn = null; cb.close(); } });
+  // lost(): the connection ended before the game began
+  wire(c, role, lost) {
+    this.conn = c; let up = false; const cb = this.on;
+    c.on('open', () => { if (this.conn !== c) return; up = true; this.role = role; cb.join(role); });
+    c.on('data', m => { if (this.conn === c && m && typeof m === 'object' && m.k !== 'full') cb.data(m); });
+    const wait = role === 'host' && setTimeout(() => { if (!up && this.conn === c) { this.conn = null; c.close(); lost(); } }, 9000);
+    c.on('close', () => { clearTimeout(wait); if (this.conn !== c) return; this.conn = null; if (up) cb.close(); else lost(); });
     c.on('error', () => { /* 'close' follows and is what the game reacts to */ });
   },
   send(m) { if (this.conn && this.conn.open) this.conn.send(m); },
   busy() { const d = this.conn && this.conn.dataChannel; return d && d.bufferedAmount > 60000; },
-  close() { const p = this.peer; this.conn = null; this.peer = null; this.role = null; this.on = null; if (p) p.destroy(); },
+  close() { const p = this.peer; this.run = null; this.conn = null; this.peer = null; this.role = null; this.on = null; if (p) p.destroy(); },
 
   // ---- host side ----
   pack(w, ack) {
     const m = {
       k: 's', ack, t: r2(w.t), tt: r2(w.tt), c: r2(w.clock), st: r2(Math.max(0, w.stopT)),
       p: w.players.map(p => [PF.map(f => num(p[f])), STK.map(k => r1(Math.max(0, p.st[k]))), p.abil.map(a => [a.id, r1(a.cd), a.n]), r1(p.cx), r1(p.cy)]),
-      e: w.enemies.slice(0, 48).map(e => [e.id, ETYPES.indexOf(e.type), Math.round(e.x), Math.round(e.y), Math.round(e.vx), Math.round(e.vy), Math.round(e.hp), Math.round(e.maxhp), e.face, r2(e.tele), r1(e.pile), r1(e.spawnT), STK.reduce((b, k, i) => b | (e.st[k] > 0 ? 1 << i : 0), 0), e.team, (e.flash > 0 ? 1 : 0) | (e.mark ? 2 : 0), Math.round(e.s)]),
+      e: w.enemies.slice(0, 48).map(e => [e.id, ETYPES.indexOf(e.type), Math.round(e.x), Math.round(e.y), Math.round(e.vx), Math.round(e.vy), Math.round(e.hp), Math.round(e.maxhp), e.face, r2(e.tele), r1(e.pile), r1(e.spawnT), STK.reduce((b, k, i) => b | (e.st[k] > 0 ? 1 << i : 0), 0), e.team, (e.flash > 0 ? 1 : 0) | (e.mark ? 2 : 0) | (e.pin ? 4 : 0), Math.round(e.s)]),
       j: w.projs.slice(0, 70).map(j => JF.map(f => num(j[f]))),
       z: w.zones.slice(0, 40).map(z => ZF.map(f => num(z[f])).concat(z.src ? z.src.i : -1)),
       k2: w.picks.map(k => [k.id, k.k, Math.round(k.x), Math.round(k.y), r1(k.life)]),
@@ -95,7 +118,7 @@ const Net = {
     };
     const pos = (q, x, y, fresh) => { q.tx = x; q.ty = y; if (fresh || hyp(q.x - x, q.y - y) > 240) { q.x = x; q.y = y; } };
     w.enemies = sync(w.enemies, m.e.filter(a => ETYPES[a[1]]), a => { const t = ETYPES[a[1]], D = ENEMY[t]; return { id: a[0], type: t, fam: D.fam, boss: D.boss || 0, s: D.s, m: D.m, st: {}, anim: 0 }; },
-      (e, a, f) => { pos(e, a[2], a[3], f); e.vx = a[4]; e.vy = a[5]; e.hp = a[6]; e.maxhp = a[7]; e.face = a[8]; e.tele = a[9]; e.pile = a[10]; e.spawnT = a[11]; STK.forEach((k, i) => { e.st[k] = a[12] >> i & 1; }); e.team = a[13]; e.flash = a[14] & 1 ? .1 : 0; e.mark = a[14] >> 1; e.s = a[15]; });
+      (e, a, f) => { pos(e, a[2], a[3], f); e.vx = a[4]; e.vy = a[5]; e.hp = a[6]; e.maxhp = a[7]; e.face = a[8]; e.tele = a[9]; e.pile = a[10]; e.spawnT = a[11]; STK.forEach((k, i) => { e.st[k] = a[12] >> i & 1; }); e.team = a[13]; e.flash = a[14] & 1 ? .1 : 0; e.mark = a[14] >> 1 & 1; e.pin = a[14] >> 2 & 1; e.s = a[15]; });
     w.projs = sync(w.projs, m.j, () => ({}), (q, a, f) => { JF.forEach((k, i) => { if (k !== 'x' && k !== 'y') q[k] = a[i]; }); pos(q, a[2], a[3], f); });
     w.zones = sync(w.zones, m.z, () => ({}), (q, a, f) => { ZF.forEach((k, i) => { if (k !== 'x' && k !== 'y') q[k] = a[i]; }); q.src = w.players[a[ZF.length]] || null; pos(q, a[2], a[3], f); });
     w.picks = sync(w.picks, m.k2, () => ({ age: 1 }), (q, a, f) => { q.id = a[0]; q.k = POWER[a[1]] ? a[1] : 'heart'; pos(q, a[2], a[3], f); q.life = a[4]; });
