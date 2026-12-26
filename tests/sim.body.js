@@ -10,9 +10,9 @@ function check(w) {
 }
 function withReqs(w, p, id) { for (const r of UP[id].req) withReqs(w, p, r); giveUpgrade(w, p, id); }
 
-const TOTAL = 1600; assert.strictEqual(UPS.length, TOTAL); assert.strictEqual(Object.keys(UP).length, TOTAL);
+const TOTAL = 2000; assert.strictEqual(UPS.length, TOTAL); assert.strictEqual(Object.keys(UP).length, TOTAL);
 assert.strictEqual(new Set(UPS.map(u => u.n)).size, TOTAL, 'unique names');
-assert.strictEqual(new Set(UPS.map(u => u.d)).size > 1430, true);
+assert.strictEqual(new Set(UPS.map(u => u.d)).size > 1830, true);
 for (const u of UPS) for (const r of u.req) assert(UP[r], u.id + ' needs missing ' + r);
 // Every core upgrade and every special evolution must be read somewhere in the rules
 for (const u of UPS.filter(u => u.kind === 'core')) assert(new RegExp(`(u|up)\\.${u.id}\\b|id === '${u.id}'`).test(src), 'core never used: ' + u.id);
@@ -66,12 +66,67 @@ console.log(TOTAL + ' upgrades, all wired');
   { const [w, p] = W(); let f = 0; for (let i = 0; i < 300; i++) f += makeOffers(p, w.map.feat, 3).some(id => UP[id].need === 'ability' || UP[id].icon === 'fusion') ? 1 : 0; ok(!f, 'gated upgrades stay hidden'); for (const u of ['rubber', 'volt']) giveUpgrade(w, p, u); for (let i = 0; i < 200; i++) f += makeOffers(p, w.map.feat, 3).includes('thunderwall') ? 1 : 0; ok(f > 40, 'fusion offered ' + f + ' of 200'); console.log('new upgrades behave; fusion offered', f, 'of 200 once both parents are owned'); }
 }
 
+// The 200 abilities of arsenal.js and the enemies of foes.js
+{ const W = (...ups) => { // a closed room, 30 tiles wide
+    const w = mk('temple', 'survival', 1, { spawnOff: true }), p = w.players[0]; p.ai = null; w.enemies = []; w.fallers = []; w.sawp = []; w.map = { ...w.map, saws: [], lasers: [], portals: [], pads: [], winds: [], pools: [] };
+    for (let x = 4; x < 36; x++) for (let y = 6; y < 20; y++) w.setT(x, y, x === 4 || x === 35 || y === 6 || y === 19 ? SOLID : E);
+    p.x = 14 * T; p.y = 19 * T - p.s - 1; p.vx = p.vy = 0; for (const u of ups) withReqs(w, p, u); p.inv = 0; p.cx = p.x + 260; p.cy = p.y - 10; w.step(DT); return [w, p]; };
+  const go = (w, s, f) => { for (let i = 0; i < s / DT; i++) { w.step(DT); check(w); w.fxq.length = 0; if (f) f(i * DT); } }, ok = (c, n) => { if (!c) throw new Error('does not do what it says: ' + n); };
+  const foe = (w, p, k = 'walker', dx = 120, still = 1) => { const e = w.addEnemy(k, p.x + dx, 19 * T - ENEMY[k].s - 1); e.spawnT = 0; if (still) e.st.stun = 9; return e; }, ab = (w, p) => w.ability(p, 0), X = id => ['a:' + id, 'a:' + id + ':x'];
+  assert.strictEqual(ARS.length, 200); for (const id of ARS) { const a = ABIL[id]; ok(a.ic && a.c && a.d && Object.keys(a.ev).length === 1 && a.cd >= 4, id + ' is complete'); }
+  // Evolutions that hit harder than the plain ability
+  for (const id of ['glove', 'racket', 'puck', 'tilt', 'crackers', 'popcorn', 'bowl', 'car', 'whale', 'dozer', 'kraken', 'airstrike', 'dodgeball', 'jellyfish', 'gumball', 'gnomes', 'spinb', 'wstrike', 'pmoon', 'volcano', 'toaster', 'egg', 'rook', 'blocks', 'camera', 'frog', 'highnote']) {
+    const dmg = ups => { let s = 0; for (let n = 0; n < 8; n++) { const [w, p] = W(...ups); for (const dx of [90, 150, 220, -130, 330]) { const e = foe(w, p, 'brute', dx); e.hp = e.maxhp = 2000; e.s = 24; e.m = 1.5; } p.inv = 99; ok(ab(w, p), id + ' casts'); go(w, id === 'volcano' ? 10 : 7, () => { p.cx = p.x + 260; p.cy = p.y - 10; }); s += p.dealt; } return s / 8; }, a = dmg(['a:' + id]), b = dmg(X(id)); ok(a > 14 && b > a * 1.08, id + ' evolves: ' + a.toFixed(0) + ' -> ' + b.toFixed(0)); }
+  // Damage you receive
+  const taken = (id, o = {}, f) => { const [w, p] = W(...[].concat(id)); ab(w, p); go(w, .1); if (f) f(w, p); p.inv = 0; p.hp = p.maxhp; w.hurtP(p, 40, o.src ? foe(w, p) : null, o); return [p.maxhp - p.hp, w, p]; };
+  ok(taken('a:umbrella', { ny: 1 })[0] === 0 && taken('a:umbrella', { ny: -1 })[0] === 40, 'umbrella'); ok(taken('a:turtle')[0] === 0 && taken('a:metal')[0] === 0, 'turtle, metal'); ok(taken('a:piggy')[0] === 16, 'piggy bank'); ok(taken(X('karma'))[0] === 20, 'instant karma');
+  { const [w, p] = W('a:opposite'); ab(w, p); p.hp = 50; w.hurtP(p, 30, null, {}); ok(p.hp === 80, 'opposite day'); }
+  { const [w, p] = W('a:karma'), e = foe(w, p, 'brute'), h = e.hp; ab(w, p); w.hurtP(p, 20, e, {}); ok(e.hp <= h - 79, 'karma'); }
+  { const [d, w, p] = taken('a:iou'); ok(d === 0, 'iou'); go(w, 6.2, () => { p.inv = 1; }); ok(p.hp < p.maxhp - 5, 'iou is paid'); }
+  { const [w, p] = W('a:savept'); const x = p.x; ab(w, p); go(w, .1); p.x += 300; p.inv = 0; w.hurtP(p, 999, null, {}); ok(!p.dead && Math.abs(p.x - x) < 2, 'save point'); p.inv = 0; w.hurtP(p, 999, null, {}); ok(p.dead, 'only once'); }
+  { const [w, p] = W(...X('ninjalog')), e = foe(w, p, 'brute', 200), h = e.hp; ab(w, p); w.hurtP(p, 40, e, {}); ok(p.hp === p.maxhp && p.x > e.x - 90 && e.hp < h, 'log trick'); go(w, 1); }
+  { const [w, p] = W('a:mitt'), e = foe(w, p, 'brute', 200), h = e.hp; ab(w, p); for (let i = 0; i < 4; i++) w.shoot({ k: 'bone', x: p.x - 200, y: p.y - 20 * i, vx: 600, vy: 0, r: 8, dmg: 10, life: 3 }); go(w, 5); ok(p.hp === p.maxhp && e.hp < h - 60, 'mitt throws back'); }
+  // Moving around
+  { const [w, p] = W('a:switch'), e = foe(w, p, 'walker', 250), a = p.x, b = e.x; ab(w, p); ok(Math.abs(p.x - b) < 5 && Math.abs(e.x - a) < 5, 'swap places'); }
+  { const [w, p] = W('a:burrow'); ok(!ab(w, p), 'needs a wall'); for (let y = 12; y < 19; y++) w.setT(18, y, SOLID); const e = foe(w, p, 'brute', 5 * T); p.cx = p.x + 300; p.cy = p.y; const h = e.hp; ok(ab(w, p) && p.x > 19 * T && !w.hits(p.x, p.y, p.s) && e.hp < h, 'tunnel drill'); }
+  { const [w, p] = W('a:leash'), x = p.x; ab(w, p); const e = foe(w, p, 'brute', 110), h = e.hp; p.x += 400; go(w, 2.7); ok(Math.abs(p.x - x) < 200 && e.hp < h - 20, 'rubber leash'); }
+  { const [w, p] = W('a:bigsling'); ab(w, p); go(w, .6); ok(hyp(p.vx, p.vy) > 700, 'giant slingshot'); }
+  { const [w, p] = W('a:carpet'); p.y -= 250; ab(w, p); go(w, 1); ok(p.y < 19 * T - 180, 'magic carpet'); }
+  { const [w, p] = W('a:cycle'), e = foe(w, p, 'brute', 0); e.y = p.y - 150; const cx = e.x, cy = e.y, h = e.hp; ab(w, p); go(w, 1.6, t => { p.x = cx + Math.cos(t * 5) * 120; p.y = cy + Math.sin(t * 5) * 100; p.vx = p.vy = 0; p.inv = 1; e.x = cx; e.y = cy; e.vy = 0; }); ok(e.dead || e.hp < h - 80, 'closed loop'); }
+  { const [w, p] = W('a:dots'), e = foe(w, p, 'brute', 300), h = e.hp; p.y -= 250; ab(w, p); const l = w.zones.filter(z => z.k === 'gad'); ok(l.length === 5, 'five stars'); go(w, .4); for (const z of l) { p.x = z.x; p.y = z.y; p.vx = p.vy = 0; go(w, .05); } ok(e.hp < h - 60, 'all five'); }
+  // Credit, copies and cooldowns
+  { const [w, p] = W('a:headhunt'); const e = foe(w, p); ab(w, p); w.cut = 0; w.picks = []; w.hurt(e, 999, p, { kill: 1 }); ok(w.cut === 10 && w.picks.length, 'headhunter'); }
+  { const [w, p] = W('a:vanishact'), a = foe(w, p, 'walker', 100), b = foe(w, p, 'brute', 300), h = b.hp; p.cx = a.x; p.cy = a.y; ab(w, p); ok(!w.enemies.includes(a), 'gone'); go(w, 3); ok(b.hp < h, 'and back'); }
+  { const [w, p] = W('a:merge'), a = foe(w, p, 'walker', 100), b = foe(w, p, 'brute', 160); ab(w, p); ok(a.dead !== b.dead && Math.max(a.hp, b.hp) <= 42 * 1.01, 'two become one'); }
+  { const [w, p] = W('a:counterfeit'); foe(w, p, 'brute', 200); ab(w, p); const c = w.enemies.find(e => e.team === 0); ok(c && c.type === 'brute', 'counterfeit'); go(w, 16, () => { p.inv = 1; }); ok(c.dead, 'does not last'); }
+  { const [w, p] = W('a:battery', 'a:storm'); w.ability(p, 1); ok(p.abil[1].n === 0, 'used'); ab(w, p); ok(p.abil[1].n === 1, 'battery'); }
+  { const [w, p] = W('a:ffwd', 'a:storm'); foe(w, p); w.ability(p, 1); const c = p.abil[1].cd; ab(w, p); go(w, 1); ok(p.abil[1].cd < c - 4, 'fast forward'); }
+  { const [w, p] = W('a:encore'); ok(!ab(w, p), 'nothing to repeat'); const [v, q] = W('a:encore', 'a:storm'), e = foe(v, q, 'brute'), h = e.hp; ab(v, q); go(v, 1); ok(e.hp < h && q.abil[1].n === 1, 'do it again'); }
+  { const [w, p] = W('a:lullaby'), e = foe(w, p, 'brute', 120, 0), h = e.hp; ab(w, p); go(w, .2); w.hurt(e, 10, p); ok(h - e.hp > 29, 'sleeper'); }
+  { const [w, p] = W('a:pact'), e = foe(w, p, 'brute'), h = e.hp; ab(w, p); go(w, .05); w.hurt(e, 10, p); ok(h - e.hp > 19 && p.hp < 82, 'blood pact'); }
+  { const [w, p] = W('a:stink'), e = foe(w, p, 'walker', 60, 0); e.st.stun = 0; w.zone({ k: 'gad', n: ARSENAL.stink.ix, src: p, x: p.x, y: p.y, r: 20, blue: 0, burn: 0, hs: {} }); e.fearT = w.t + 2; e.fearX = p.x; const x = e.x; go(w, 1.5); ok(e.x > x + 120, 'runs away'); }
+  let casts = 0; for (let i = 0; i < 300; i++) { const [w, p] = W('a:copycat'); for (const dx of [90, 160, 240, -120]) foe(w, p, 'walker', dx); if (ab(w, p)) casts++; go(w, 1); } ok(casts > 290, 'copycat ' + casts);
+
+  // ---- enemies: each one attacks in its own way, can be destroyed and never breaks anything
+  const hurtBy = (k, dx, s = 12, f) => { let n = 0; for (let i = 0; i < 6; i++) { const [w, p] = W(); const e = foe(w, p, k, dx, 0); if (ENEMY[k].fly) e.y -= 200; let h = 0; go(w, s, () => { if (p.hp < p.maxhp - 3) h = 1; p.hp = p.maxhp; if (f) f(w, p, e); }); n += h; } return n; };
+  for (const k of ['spitter', 'digger', 'fuse', 'angler', 'sniper', 'roller', 'slime', 'slimelet', 'bat', 'floater', 'wraith', 'mimic', 'gblob', 'reaper']) { const n = hurtBy(k, k === 'mimic' ? 90 : 340); ok(n >= 5, k + ' attacks, ' + n + '/6'); }
+  for (const k in MORE_FOES) { const [w, p] = W(), e = foe(w, p, k, 200, 0); go(w, .5, () => { p.inv = 1; }); w.hurt(e, 99999, p, { kill: 1 }); ok(e.dead && p.kills === 1, k + ' can be destroyed'); go(w, 1, () => { p.inv = 1; }); }
+  { const [w, p] = W(), e = foe(w, p, 'slime', 200); w.hurt(e, 999, p); go(w, .1); ok(w.enemies.filter(q => q.type === 'slimelet').length === 2, 'slime splits'); }
+  { const [w, p] = W(), e = foe(w, p, 'thief', 300, 0); w.dropPick(e.x + 60, e.y, 'heart'); go(w, 2, () => { p.inv = 1; }); ok(e.loot === 'heart' && !w.picks.length, 'thief steals'); w.hurt(e, 999, p); ok(w.picks.some(q => q.k === 'heart'), 'and drops it'); }
+  { const [w, p] = W(), a = foe(w, p, 'priest', 300, 0), b = foe(w, p, 'archer', 380); a.cd = 9; w.hurt(b, 21, p); ok(b.pile > 3, 'pile'); go(w, 1, () => { p.inv = 1; }); ok(!b.pile, 'priest rebuilds'); }
+  { const [w, p] = W(), a = foe(w, p, 'screamer', 330, 0), b = foe(w, p, 'walker', 420, 0); a.cd = 0; go(w, 1.2, () => { p.inv = 1; }); ok(b.hasteT > w.t, 'screamer'); }
+  { const [w, p] = W(), e = foe(w, p, 'mimic', 400, 0); go(w, 1.5); ok(e.face === 0 && Math.abs(e.x - p.x - 400) < 5, 'mimic waits'); p.x = e.x - 80; go(w, .1); ok(e.n === 1 && e.face, 'mimic wakes'); }
+  { const [w, p] = W(), e = foe(w, p, 'digger', 300, 0); e.cd = 0; let hid = 0; go(w, 1.3, () => { p.inv = 1; if (e.dig > 0 && !w.near(0, e.x, e.y, 60).length) hid++; }); ok(hid > 20, 'digger is out of reach underground'); }
+  { const [w, p] = W(), e = foe(w, p, 'wraith', 500, 0); for (let y = 7; y < 19; y++) w.setT(20, y, SOLID); let m = e.x; go(w, 7, () => { p.inv = 1; m = Math.min(m, e.x); }); ok(m < 20 * T, 'wraith goes through walls'); }
+  { const [w, p] = W(), l = {}; w.spawnOff = false; w.clock = 400; for (let i = 0; i < 4000; i++) { w.spawnT = 0; w.waveBoss = 9; w.enemies = []; w.foeC = null; w.picks = [{ id: 1, k: 'heart', x: 0, y: 0, life: 9 }]; w.director(DT); for (const e of w.enemies) l[e.type] = 1; w.fxq.length = 0; } for (const q of SPAWN) ok(l[q[0]], q[0] + ' shows up'); }
+  console.log('200 new abilities and', Object.keys(MORE_FOES).length, 'new enemies behave'); }
+
 let t0 = performance.now(), dealt = {}, bad = [];
 for (const u of UPS) {
   const w = mk('temple', 'survival', 1, { spawnOff: true }), p = w.players[0];
   p.ai = null; p.x = 600; p.y = 600; w.recalc(p);
   withReqs(w, p, u.id);
-  for (let i = 0; i < 5; i++) { const e = w.addEnemy(['walker', 'archer', 'brute', 'knight', 'mage'][i], 700 + i * 50, 700); e.spawnT = 0; }
+  for (let i = 0; i < 5; i++) { const e = w.addEnemy((u.i % 2 ? ['walker', 'archer', 'brute', 'knight', 'mage'] : ['slime', 'priest', 'digger', 'wraith', 'mimic'])[i], 700 + i * 50, 700); e.spawnT = 0; }
   try {
     for (let s = 0; s < 260; s++) {
       p.hp = Math.max(p.hp, 60); p.cx = p.x + 200; p.cy = p.y - 40;

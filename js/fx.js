@@ -61,7 +61,7 @@ const Fx = {
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
   },
 };
-const ZC = { z: ['#8ed15a', '#4f8a3c', '#b8324a'], s: ['#ffffff', '#d9d2bd', '#9d95b8'] };
+const ZC = { z: ['#8ed15a', '#4f8a3c', '#b8324a'], s: ['#ffffff', '#d9d2bd', '#9d95b8'], b: ['#ffc2ec', '#ff6fcf', '#b03d9e'] };
 const LIQ = { [WATER]: ['#aef0ff', '#4fc3f7'], [LAVA]: ['#ffd166', '#ff6a2b'], [ACID]: ['#e6ff7a', '#7bd83a'] };
 // Event handlers: (x, y, a, b, c)
 const FXH = {
@@ -81,13 +81,13 @@ const FXH = {
   text(x, y, s, c) { Fx.text(x, y, String(s).slice(0, 40), c, 19); },
   heal(x, y, n) { if (n >= 4) Fx.text(x, y - 34, '+' + n, '#7dffa8', 17); for (let i = 0; i < Math.min(8, 2 + n / 3); i++) Fx.add('glow', x + rand(-22, 22), y + rand(-10, 20), 0, rand(-120, -50), .7, rand(8, 16), '#7dffa8'); },
   die(x, y, t, vx, vy) {
-    const D = ENEMY[t] || ENEMY.walker, c = t === 'frosty' ? ['#d6fbff', '#7fd4f5', '#3d84c0'] : t === 'mage' ? ['#d79bff', '#ffffff', '#6a3bb0'] : ZC[D.fam], big = D.s / 20;
+    const D = ENEMY[t] || ENEMY.walker, c = t === 'frosty' ? ['#d6fbff', '#7fd4f5', '#3d84c0'] : t === 'mage' ? ['#d79bff', '#ffffff', '#6a3bb0'] : FOEC[t] || ZC[D.fam], big = D.s / 20;
     for (let i = 0; i < 18 * big * Fx.amount; i++) Fx.add('sq', x + rand(-D.s, D.s), y + rand(-D.s, D.s), vx * .35 + rand(-420, 420), vy * .3 + rand(-560, 140), rand(.6, 1.3), rand(5, 13) * Math.sqrt(big), pick(c), { g: 1500, dr: .7 });
     Fx.light(x, y, 90 * big, c[0], .3); Fx.ring(x, y, 80 * big, c[0], .34, 8); Fx.bump(.13 * big, x, y); Fx.hit = Math.max(Fx.hit, D.boss ? .2 : .02); Fx.snd('die', x, y, .75, D.s < 20 ? 1.4 : 21 / D.s + .2);
   },
   bones(x, y) { Fx.burst(x, y, 8, ZC.s, 340, { p: { g: 1400 } }); Fx.snd('bones', x, y, .8); },
   reform(x, y) { Fx.ring(x, y, 60, '#ffffff', .4, 5); Fx.burst(x, y, 8, '#d79bff', 200, { k: 'line' }); Fx.snd('reform', x, y, .7); },
-  rise(x, y, f) { if (f === 'p') { Fx.ring(x, y, 60, '#fff1a8', .5, 5); return; } Fx.burst(x, y, 12, f === 'z' ? ['#5b4a3a', '#7a6a4a', '#8ed15a'] : ['#9d95b8', '#ffffff', '#5b4a6a'], 340, { a: -Math.PI / 2, sp: .7, p: { g: 1300 } }); Fx.snd('rise', x, y, .4); },
+  rise(x, y, f) { if (f === 'p') { Fx.ring(x, y, 60, '#fff1a8', .5, 5); return; } Fx.burst(x, y, 12, f === 'z' ? ['#5b4a3a', '#7a6a4a', '#8ed15a'] : f === 'b' ? ['#ff9adf', '#b9a2ff', '#ffffff'] : ['#9d95b8', '#ffffff', '#5b4a6a'], 340, { a: -Math.PI / 2, sp: .7, p: { g: 1300 } }); Fx.snd('rise', x, y, .4); },
   boom(x, y, r, c) {
     Fx.light(x, y, r * 1.5, c, .32); Fx.light(x, y, r * .8, '#ffffff', .14); Fx.ring(x, y, r, '#ffffff', .3, 14); Fx.ring(x, y, r * 1.2, c, .45, 9);
     Fx.burst(x, y, 10 + r * .07, [c, '#ffffff', '#ffe9b8'], r * 5.5, { k: 'line', l: .8 }); Fx.burst(x, y, 6 + r * .04, c, r * 3, { p: { g: 900 } }); Fx.burst(x, y, 6, '#564a6a', r * 1.3, { k: 'smoke', s: r * .09, l: 1.5 });

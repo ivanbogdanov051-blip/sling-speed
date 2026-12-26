@@ -28,8 +28,9 @@ function drawHero(c, s, skin, o = {}) {
   drawFace(c, s, o.lx || 0, o.ly || 0, o.mood, o.blink); c.restore();
 }
 function drawZombie(c, e, t) {
-  const s = e.s, f = e.face || 1, P = { walker: ['#a6d96a', '#3f7a45', '#6b4a7a'], runner: ['#d9e36a', '#7f8f2f', '#a33d4a'], brute: ['#7fb56a', '#264f3d', '#4a3a5a'], bloater: ['#d3ef7a', '#5f9a2f', '#7a5a3a'], frosty: ['#d9fbff', '#4a93cc', '#2f5a8c'], zking: ['#9adf6a', '#1f5a3f', '#7a2348'] }[e.type] || ['#a6d96a', '#3f7a45', '#6b4a7a'];
-  const w = Math.sin(t * (e.type === 'runner' ? 15 : 7) + e.id), tele = e.tele > 0 ? Math.min(1, e.tele * 3) : 0;
+  const s = e.s, f = e.face || 1, P = { walker: ['#a6d96a', '#3f7a45', '#6b4a7a'], runner: ['#d9e36a', '#7f8f2f', '#a33d4a'], brute: ['#7fb56a', '#264f3d', '#4a3a5a'], bloater: ['#d3ef7a', '#5f9a2f', '#7a5a3a'], frosty: ['#d9fbff', '#4a93cc', '#2f5a8c'], zking: ['#9adf6a', '#1f5a3f', '#7a2348'], ...ZPAL }[e.type] || ['#a6d96a', '#3f7a45', '#6b4a7a'];
+  if (e.type === 'digger' && !e.face) return drawMound(c, s, t);
+  const w = Math.sin(t * (e.type === 'runner' || e.type === 'thief' || e.type === 'fuse' ? 15 : 7) + e.id), tele = e.tele > 0 ? Math.min(1, e.tele * 3) : 0;
   c.rotate(w * .07 + f * (e.type === 'runner' ? .2 : .05) - f * tele * .3); if (e.type === 'bloater') { const b = 1 + Math.sin(t * 4 + e.id) * .05; c.scale(b, 2 - b); }
   // back arm
   const arm = (y, k, col) => { c.save(); c.translate(f * s * .55, y); c.rotate(f * (-.12 + w * .2 * k - tele * .9)); c.fillStyle = col; c.beginPath(); c.roundRect(f > 0 ? 0 : -s * 1.05, -s * .16, s * 1.05, s * .32, s * .1); c.fill(); c.fillStyle = P[0]; c.fillRect(f > 0 ? s * .84 : -s * 1.05, -s * .2, s * .21, s * .4); c.restore(); };
@@ -49,7 +50,7 @@ function drawZombie(c, e, t) {
   c.fillStyle = '#2a1020'; const mh = s * (.16 + tele * .22); c.fillRect(f > 0 ? -s * .1 : -s * .75, s * .06, s * .85, mh); c.fillStyle = '#f2ecc8'; for (let i = 0; i < 3; i++) c.fillRect((f > 0 ? -s * .02 : -s * .68) + i * s * .27, s * .06, s * .13, mh * .5);
   c.strokeStyle = 'rgba(20,30,20,.6)'; c.lineWidth = s * .05; c.beginPath(); c.moveTo(-f * s * .8, -s * .75); c.lineTo(-f * s * .4, -s * .55); for (let i = 0; i < 3; i++) { c.moveTo(-f * s * (.75 - i * .13), -s * (.83 - i * .07)); c.lineTo(-f * s * (.68 - i * .13), -s * (.6 - i * .07)); } c.stroke();
   if (e.type === 'zking') { c.fillStyle = linG(c, 0, -s * 1.55, 0, -s * .9, '#fff1a8', '#e08a1e'); c.beginPath(); c.moveTo(-s * .85, -s * .92); c.lineTo(-s * .95, -s * 1.5); c.lineTo(-s * .45, -s * 1.18); c.lineTo(0, -s * 1.62); c.lineTo(s * .45, -s * 1.18); c.lineTo(s * .95, -s * 1.5); c.lineTo(s * .85, -s * .92); c.fill(); c.fillStyle = '#ff4d6d'; for (const x of [-.45, 0, .45]) { c.beginPath(); c.arc(x * s, -s * 1.05, s * .08, 0, TAU); c.fill(); } }
-  arm(s * .2, 1, linG(c, 0, -s * .2, 0, s * .2, P[0], P[1]));
+  zombieGear(c, e, s, f, t, tele); arm(s * .2, 1, linG(c, 0, -s * .2, 0, s * .2, P[0], P[1]));
 }
 function drawSkeleton(c, e, t) {
   const s = e.s, f = e.face || 1, tele = e.tele > 0, eye = e.type === 'mage' ? '#d79bff' : e.type === 'knight' ? '#ff5d5d' : tele ? '#ff5d5d' : '#7fe9ff', bone = ['#ffffff', '#cfc8b4'];
@@ -58,6 +59,7 @@ function drawSkeleton(c, e, t) {
     c.strokeStyle = '#e8e2d0'; c.lineWidth = s * .2; c.lineCap = 'round'; for (let i = 0; i < 5; i++) { const a = hash(e.id, i) * 1 - .5, x = (i - 2) * s * .4; c.beginPath(); c.moveTo(x - Math.cos(a) * s * .35, s * .78 + Math.sin(a) * s * .3); c.lineTo(x + Math.cos(a) * s * .35, s * .78 - Math.sin(a) * s * .3); c.stroke(); }
     c.rotate(.4); c.fillStyle = linG(c, 0, 0, 0, s, ...bone); c.beginPath(); c.roundRect(-s * .5, -s * .05, s, s * .75, s * .15); c.fill(); c.fillStyle = '#1b1430'; c.fillRect(-s * .3, s * .15, s * .22, s * .24); c.fillRect(s * .08, s * .15, s * .22, s * .24); c.fillStyle = eye; c.globalAlpha *= .5 + .5 * Math.sin(t * 8); c.fillRect(-s * .23, s * .22, s * .1, s * .1); c.fillRect(s * .14, s * .22, s * .1, s * .1); return;
   }
+  if (e.type === 'roller') return drawRoller(c, e, t);
   const bob = Math.sin(t * 6 + e.id) * s * .04, fly = e.type === 'mage' || e.type === 'colossus'; if (fly) c.translate(0, Math.sin(t * 2.4 + e.id) * 6);
   // Hollow ribcage frame: skeletons are squares you can see through
   if (e.type === 'mage') { c.fillStyle = linG(c, 0, -s, 0, s * 1.5, '#7a4fd0', '#2a1658'); c.beginPath(); c.moveTo(-s, -s * .2); c.quadraticCurveTo(-s * 1.05, -s * 1.35, 0, -s * 1.4); c.quadraticCurveTo(s * 1.05, -s * 1.35, s, -s * .2); c.lineTo(s * .9, s); for (let i = 0; i <= 6; i++) c.lineTo(s * .9 - i * s * .3, s * (i % 2 ? .86 : 1.25) + Math.sin(t * 5 + i) * 3); c.fill(); }
@@ -76,6 +78,7 @@ function drawSkeleton(c, e, t) {
   if (e.type === 'archer') { c.fillStyle = '#4f8a5a'; c.beginPath(); c.moveTo(-s * .9, -s * .4); c.quadraticCurveTo(0, -s * 1.05, s * .9, -s * .4); c.lineTo(-f * s * 1.25, -s * .85); c.fill(); }
   if (e.type === 'colossus') { c.fillStyle = linG(c, 0, -s * 1.4, 0, -s * .5, '#ffffff', '#b5abc6'); for (const k of [-1, 1]) { c.beginPath(); c.moveTo(k * s * .5, -s * .55); c.quadraticCurveTo(k * s * 1.25, -s * .7, k * s * 1.1, -s * 1.4); c.quadraticCurveTo(k * s * .75, -s * .95, k * s * .2, -s * .6); c.fill(); } }
   c.restore();
+  skeletonGear(c, e, s, f, t, tele);
   if (e.type === 'archer') { c.save(); c.translate(f * s * .95, s * .1); c.strokeStyle = '#b8783f'; c.lineWidth = s * .14; c.beginPath(); c.arc(-f * s * .3, 0, s * .75, f > 0 ? -1.1 : Math.PI - 1.1, f > 0 ? 1.1 : Math.PI + 1.1); c.stroke(); const pull = tele ? -f * s * .5 : 0; c.strokeStyle = '#ffffff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, -s * .66); c.lineTo(pull, 0); c.lineTo(0, s * .66); c.stroke(); if (tele) { c.strokeStyle = '#ffe9b8'; c.lineWidth = s * .1; c.beginPath(); c.moveTo(pull, 0); c.lineTo(pull + f * s * 1.2, 0); c.stroke(); } c.restore(); }
   if (e.type === 'bomber') { c.save(); c.translate(f * s * .85, s * .25 - (tele ? s * .7 : 0)); drawBomb(c, s * .42, t); c.restore(); }
   if (e.type === 'knight') { c.save(); c.translate(f * s * 1.02, s * .1); c.rotate(tele ? -f * 1 : 0); c.fillStyle = linG(c, 0, -s, 0, s, '#8fb4ff', '#2b3f8c'); c.beginPath(); c.moveTo(-s * .22, -s * .85); c.lineTo(s * .22, -s * .85); c.lineTo(s * .22, s * .4); c.lineTo(0, s * .95); c.lineTo(-s * .22, s * .4); c.fill(); c.strokeStyle = '#ffd166'; c.lineWidth = s * .08; c.stroke(); c.restore(); c.save(); c.translate(-f * s * .7, s * .1); c.rotate(-f * (tele ? 1.6 : .5)); c.fillStyle = linG(c, 0, -s * 1.6, 0, 0, '#ffffff', '#93a0c0'); c.fillRect(-s * .09, -s * 1.5, s * .18, s * 1.4); c.fillStyle = '#c98a3a'; c.fillRect(-s * .28, -s * .18, s * .56, s * .13); c.restore(); }
@@ -287,6 +290,8 @@ class Renderer {
     for (const z of this.w.zones) {
       const f = Math.min(1, z.life * 3, z.age * 6 + .2); c.save(); c.translate(z.x, z.y); c.globalAlpha = Math.max(0, f);
       switch (z.k) {
+        case 'gad': drawGad(this, c, z, Math.max(0, f), t, d); break;
+        case 'sight': c.globalAlpha = z.blue ? 1 : .55; c.strokeStyle = '#ff3b4a'; c.lineWidth = z.blue ? 4 : 1.6; if (!z.blue) c.setLineDash([16, 9]); c.beginPath(); c.moveTo(0, 0); c.lineTo(z.x2 - z.x, z.y2 - z.y); c.stroke(); c.setLineDash([]); c.globalCompositeOperation = 'lighter'; c.drawImage(glow('#ff3b4a'), z.x2 - z.x - 16, z.y2 - z.y - 16, 32, 32); break;
         case 'hole': { const r = z.r * (.94 + .06 * Math.sin(t * 9)); c.globalCompositeOperation = 'lighter'; c.globalAlpha = f * .55; c.drawImage(glow('#8a4dff'), -r, -r, r * 2, r * 2); c.globalAlpha = f; c.lineCap = 'round'; for (let i = 0; i < 7; i++) { c.strokeStyle = rgba(i % 2 ? '#d79bff' : '#7fd8ff', .5); c.lineWidth = 5 - i * .5; const q = r * (.9 - i * .115), a = -t * (3 + i) + i * 1.3; c.beginPath(); c.ellipse(0, 0, q, q * .9, a * .2, a, a + 2.1); c.stroke(); } c.globalCompositeOperation = 'source-over'; const g = c.createRadialGradient(0, 0, 8, 0, 0, 52); g.addColorStop(0, '#000000'); g.addColorStop(.78, '#0a0320'); g.addColorStop(1, 'rgba(180,120,255,0)'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 52, 0, TAU); c.fill(); if (chance(d * 45)) { const a = rand(TAU); Fx.add('line', z.x + Math.cos(a) * r, z.y + Math.sin(a) * r, -Math.cos(a) * r * 2.4, -Math.sin(a) * r * 2.4, .4, 6, '#d9b8ff', { dr: 0 }); } break; }
         case 'fire': c.globalCompositeOperation = 'lighter'; c.drawImage(glow(z.blue ? '#3d8bff' : '#ff6a2b'), -z.r * 1.25, -z.r * 1.05, z.r * 2.5, z.r * 1.7); if (chance(d * 26)) Fx.add('glow', z.x + rand(-z.r, z.r) * .8, z.y + 4, rand(-20, 20), rand(-230, -90), rand(.3, .6), rand(9, 20), z.blue ? pick(['#6fb7ff', '#c9e6ff']) : pick(['#ff8a3d', '#ffd166'])); break;
         case 'slip': c.globalCompositeOperation = 'lighter'; c.globalAlpha = f * .4; c.drawImage(glow('#bfeaff'), -z.r, -z.r, z.r * 2, z.r * 2); break;
@@ -378,7 +383,8 @@ class Renderer {
         case 'note': G('#c9a2ff', 30); c.rotate(Math.sin(t * 9 + p.id) * .3); c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(-3, 7, 7, 5, -.4, 0, TAU); c.fill(); c.fillRect(2, -13, 3.5, 20); c.beginPath(); c.moveTo(3, -13); c.quadraticCurveTo(15, -9, 12, 1); c.quadraticCurveTo(10, -5, 3, -6); c.fill(); break;
         case 'crescent': G('#bcd0ff', p.r * 2); c.rotate(a); c.fillStyle = linG(c, -p.r, 0, p.r, 0, 'rgba(160,190,255,.2)', '#ffffff'); c.beginPath(); c.arc(-p.r * .4, 0, p.r * 1.3, -1.25, 1.25); c.quadraticCurveTo(p.r * .45, 0, Math.cos(1.25) * p.r * 1.3 - p.r * .4, -Math.sin(1.25) * p.r * 1.3); c.fill(); break;
         case 'ball': trail('#ff9a5e', 26); this.ball(c, p.r, 1); break;
-        default: { const col = foe ? '#ff6a5e' : '#8fe9ff'; G(col, p.r * 3); c.rotate(a); c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(-p.r * 1.8, -p.r * .5, p.r * 3, p.r, p.r * .5); c.fill(); }
+        case 'slug': trail('#ff5d5d', 10, .3); G('#ff5d5d', 26); c.rotate(a); c.fillStyle = linG(c, -90, 0, 12, 0, 'rgba(255,90,90,0)', '#ffffff'); c.fillRect(-90, -3, 102, 6); break;
+        default: if (p.k[1] === ':') { drawGadShot(this, c, p, a, t, foe); break; } { const col = foe ? '#ff6a5e' : '#8fe9ff'; G(col, p.r * 3); c.rotate(a); c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(-p.r * 1.8, -p.r * .5, p.r * 3, p.r, p.r * .5); c.fill(); }
       }
       c.restore();
     }
@@ -387,12 +393,13 @@ class Renderer {
     const t = this.t, w = this.w;
     for (const e of w.enemies) {
       if (e.x < v.x - 200 || e.x > v.x + v.w + 200 || e.y < v.y - 200 || e.y > v.y + v.h + 200) continue;
+      if (e.type === 'mimic' && !e.face) { const k = Object.keys(POWER)[e.id % 8]; this.pickup(c, { id: e.id, k, x: e.x, y: e.y, life: 9 }); if (Math.sin(t * 1.7 + e.id) > .96) { c.save(); c.translate(e.x, e.y); eyes(c, 20, 0, '#ff3b5d', -.1, .14, .3); c.restore(); } continue; }
       const st = e.st, up = e.spawnT > 0 ? clamp(e.spawnT / .8, 0, 1) : 0, tt = st.frz > 0 || (w.stopT > 0) ? e.id : t;
       c.save(); c.translate(e.x, e.y + up * e.s * 2);
       if (up && !ENEMY[e.type].fly) { c.beginPath(); c.rect(-200, -400, 400, 400 + e.s - up * e.s * 2 + 2); c.clip(); } else if (up) c.globalAlpha = 1 - up;
       if (e.team !== -1) { c.globalCompositeOperation = 'lighter'; c.drawImage(glow('#5dffa0'), -e.s * 2.2, -e.s * 2.2, e.s * 4.4, e.s * 4.4); c.globalCompositeOperation = 'source-over'; }
       if (e.tele > 0) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = .7; c.drawImage(glow('#ff3b3b'), -e.s * 2, -e.s * 2, e.s * 4, e.s * 4); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
-      c.save(); if (e.lunge || hyp(e.vx, e.vy) > 700 && !(st.frz > 0)) c.rotate(clamp(e.vx / 2600, -.5, .5)); (e.fam === 's' ? drawSkeleton : drawZombie)(c, e, tt); c.restore();
+      c.save(); if (e.lunge || hyp(e.vx, e.vy) > 700 && !(st.frz > 0)) c.rotate(clamp(e.vx / 2600, -.5, .5)); (e.fam === 's' ? drawSkeleton : e.fam === 'b' ? drawBeast : drawZombie)(c, e, tt); c.restore();
       c.globalCompositeOperation = 'source-over';
       if (e.flash > 0) { c.globalAlpha = Math.min(1, e.flash * 7); c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(-e.s, -e.s, e.s * 2, e.s * 2, e.s * .2); c.fill(); c.globalAlpha = 1; }
       const S = e.s;

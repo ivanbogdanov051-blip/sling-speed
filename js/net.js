@@ -1,7 +1,7 @@
 'use strict';
 // Online play over PeerJS (WebRTC). The host runs the whole simulation and streams snapshots.
 // The guest predicts its own square locally so slinging feels instant, then blends in corrections.
-const NET_PREFIX = 'slingspeed-3-'; // raise the number whenever the message format changes
+const NET_PREFIX = 'slingspeed-4-'; // raise the number whenever the message format changes
 const PF = ['x', 'y', 'vx', 'vy', 's', 'hp', 'maxhp', 'bar', 'slings', 'maxSlings', 'shT', 'shCd', 'shMax', 'shN', 'shCap', 'inv', 'dashT', 'giantT', 'ghostT', 'flyT', 'overT', 'freeT', 'focus', 'ch', 'ax', 'ay', 'pw', 'over', 'ground', 'dead', 'down', 'rev', 'respT', 'score', 'kos', 'kills', 'deaths', 'combo', 'comboT', 'souls', 'volt', 'phoenix', 'nextOver', 'megaT', 'slamT', 'liq', 'wallN', 'bestV', 'spinT', 'rockT', 'bumpT', 'bones', 'ropeT', 'rx', 'ry', 'rl', 'cannT', 'cvx', 'cvy', 'digT', 'smokeT', 'dblT'];
 const BOOLS = new Set(['ch', 'ground', 'dead', 'down', 'nextOver']);
 const PREDICTED = new Set(['x', 'y', 'vx', 'vy', 'ch', 'ax', 'ay', 'pw', 'over', 'focus', 'ground', 'liq']);
@@ -79,7 +79,7 @@ const Net = {
       p: w.players.map(p => [PF.map(f => num(p[f])), STK.map(k => r1(Math.max(0, p.st[k]))), p.abil.map(a => [a.id, r1(a.cd), a.n]), r1(p.cx), r1(p.cy)]),
       e: w.enemies.slice(0, 48).map(e => [e.id, ETYPES.indexOf(e.type), Math.round(e.x), Math.round(e.y), Math.round(e.vx), Math.round(e.vy), Math.round(e.hp), Math.round(e.maxhp), e.face, r2(e.tele), r1(e.pile), r1(e.spawnT), STK.reduce((b, k, i) => b | (e.st[k] > 0 ? 1 << i : 0), 0), e.team, (e.flash > 0 ? 1 : 0) | (e.mark ? 2 : 0) | (e.pin ? 4 : 0), Math.round(e.s)]),
       j: w.projs.slice(0, 70).map(j => JF.map(f => num(j[f]))),
-      z: w.zones.slice(0, 40).map(z => ZF.map(f => num(z[f])).concat(z.src ? z.src.i : -1)),
+      z: w.zones.filter(z => z.k !== 'gad' || z.r > 0 || z.burn > 0 || z.blue & GAD.TETHER).slice(0, 40).map(z => ZF.map(f => num(z[f])).concat(z.src ? z.src.i : -1)),
       k2: w.picks.map(k => [k.id, k.k, Math.round(k.x), Math.round(k.y), r1(k.life)]),
       f: w.fallers.map((f, i) => [i, f.st, Math.round(f.y)]).filter(f => f[1]),
       ch: w.map.checks.map(c => c.on ? 1 : 0),

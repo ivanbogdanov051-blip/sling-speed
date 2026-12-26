@@ -1,8 +1,9 @@
 'use strict';
-// 1600 upgrades =
+// 2000 upgrades =
 //   120 core upgrades       (rewrite how slinging, walls, shields, hits work; many need a parent)
 //   20 fusions              (only offered once you own both parents)
 //   52 abilities + 208 evolutions of them
+//   200 abilities from arsenal.js + 1 evolution each
 //   600 reactions           (24 triggers x 25 effects, e.g. "wall bounce" -> "black hole")
 //   600 reaction evolutions (only offered once you own that exact reaction)
 const RAR = [
@@ -669,6 +670,7 @@ const CORE = [
 const UPS = [], UP = {};
 function addUp(u) { u.i = UPS.length; UPS.push(u); UP[u.id] = u; }
 for (const [id, n, r, cat, d, req] of CORE) addUp({ id, n, r, kind: 'core', icon: cat, d, req: req || [], tag: { sling: 'Sling', wall: 'Bounce', charge: 'Charge', impact: 'Impact', element: 'Element', shield: 'Shield', heart: 'Body', gear: 'Gear', fusion: 'Fusion' }[cat], need: { rift: 'portal', padm: 'pad', skim: 'liquid', skim2: 'liquid', hydro: 'liquid', cannonball: 'liquid', skipshot: 'liquid' }[id] });
+Object.assign(ABIL, ARSENAL);
 for (const id in ABIL) {
   const a = ABIL[id];
   addUp({ id: 'a:' + id, n: a.n, r: a.r, kind: 'active', icon: id, d: a.d, req: [], tag: `Ability, ${a.cd}s`, ab: id });
