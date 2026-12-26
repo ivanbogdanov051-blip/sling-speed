@@ -4,21 +4,19 @@ const KOS = 5, UP_EVERY = 60, UP_GAP = 8, PICK_TIME = 25; // UP_GAP: shortest ti
 const isOnline = () => game.role === 'host' || game.role === 'guest';
 
 const game = {
-  w: null, me: 0, role: null, phase: 'menu', cfg: null, nextUp: UP_EVERY, lastUp: 0, r: null, bots: [], hist: [], seq: 0, lastAct: 0, evq: [], ack: 0, snapT: 0, inT: 0, paused: false, pend: null, slings: 0, fpsT: 0, fps: 16,
+  w: null, me: 0, role: null, phase: 'menu', cfg: null, nextUp: UP_EVERY, lastUp: 0, r: null, bots: [], hist: [], seq: 0, lastAct: 0, evq: [], ack: 0, snapT: 0, inT: 0, paused: false, pend: null, slings: 0, fpsT: 0, fps: 16, hold: '', got: 0, acts: 0, round: 0, last: null,
 
   boot() {
     Store.load(); this.r = new Renderer($('cv')); UI.init(); this.applySettings(); Fx.onBoss = n => UI.banner(n, 2300);
     addEventListener('resize', () => this.r.resize()); if (window.ResizeObserver) new ResizeObserver(() => this.r.resize()).observe($('cv')); Input.init();
     // On phones, swiping back pauses the game instead of leaving the page
-    addEventListener('popstate', () => { if (this.phase === 'menu') return; history.pushState({ g: 1 }, ''); if (this.phase === 'play' && $('dlg').hidden) this.pause(); }); this.attract();
+    addEventListener('popstate', () => { if (this.phase === 'menu') return; nav(() => history.pushState({ g: 1 }, '')); if (this.phase === 'play' && $('dlg').hidden) this.pause(); }); this.attract();
     // Phones deliver frames a little unevenly: small wobbles are evened out so movement stays smooth
     let last = performance.now(), ev = 1 / 60; const loop = now => { requestAnimationFrame(loop); let d = clamp((now - last) / 1000, 0, .05); last = now; if (Math.abs(d - ev) < .006) { ev += (d - ev) * .15; d = ev; } else ev = lerp(ev, d, .15); this.tick(d, true); }; requestAnimationFrame(loop);
-    // Browsers pause hidden tabs. In online games a worker keeps the match running.
-    try { const wk = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)']))); let lt = performance.now(); wk.onmessage = () => { const n = performance.now(), d = Math.min(.05, (n - lt) / 1000); lt = n; if (document.hidden && isOnline()) this.tick(d, false); }; } catch { /* no worker: only affects hidden tabs */ }
+    // Browsers pause hidden tabs. Online games go on without drawing.
+    let lt = performance.now(); Plat.clock(() => { const n = performance.now(); let d = Math.min(Plat.catchUp, (n - lt) / 1000); lt = n; if (document.hidden && isOnline()) for (; d > 1e-4; d -= .05) this.tick(Math.min(.05, d), false); });
     document.addEventListener('visibilitychange', () => { if (Snd.ac && !isOnline()) { if (document.hidden) Snd.ac.suspend(); else Snd.ac.resume().catch(() => {}); } if (document.hidden && this.phase === 'play' && !isOnline()) this.pause(); });
-    // An invite link goes straight to your friend's game
-    const q = new URLSearchParams(location.search), room = (q.get('with') || '').replace(/[^a-z0-9]/g, '').slice(0, 16);
-    if (room.length > 5) { history.replaceState(null, '', location.pathname); const mode = MODES[q.get('m')] ? q.get('m') : 'survival', map = String(q.get('map') || ''), rush = mode === 'rush'; this.online({ mode, diff: 1, map: rush ? (COURSES[+map.slice(6)] ? map : 'course0') : ARENAS.some(a => a[0] === map) ? map : 'rooftops' }, room); }
+    const inv = Plat.invited(); if (inv) this.online(...inv);
   },
   applySettings() { const s = Store.d.set; Fx.vib = s.vib; document.body.classList.toggle('lefty', s.side === 'left'); Snd.vol = s.sfx; Snd.mvol = s.mus; Snd.setVol(); this.r.q = s.q === 'low' ? (TOUCH ? 1.25 : .8) : s.q === 'high' ? (TOUCH ? 3 : 2) : TOUCH ? 2 : 1.5; this.tune = null; Fx.lite = s.q === 'low'; Fx.amount = s.q === 'low' ? .5 : TOUCH && s.q === 'auto' ? .75 : 1; Fx.max = Fx.lite ? 420 : TOUCH ? 800 : 1400; this.r.resize(); },
   // Two bots play behind the menu
@@ -34,48 +32,63 @@ const game = {
     this.role = null; Net.close(); this.begin(cfg, [{ name: Store.d.name, skin: Store.d.skin }].concat(cfg.who === 'bot' ? [{ name: pick(BOT_NAMES), skin: (Store.d.skin + randi(1, 7)) % 8, bot: true }] : []), 0);
   },
   begin(cfg, who, me) {
-    if (TOUCH && !history.state?.g) history.pushState({ g: 1 }, ''); UI.closeDialog(); UI.pickHide(); $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = true; this.cfg = cfg; this.me = Fx.me = me; Fx.clear(); Fx.silent = false; Fx.red = 0;
+    if (TOUCH) nav(() => { if (!history.state?.g) history.pushState({ g: 1 }, ''); }); this.setHold(''); this.got = this.acts = 0; UI.closeDialog(); UI.pickHide(); $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = true; this.cfg = cfg; this.me = Fx.me = me; Fx.clear(); Fx.silent = false; Fx.red = 0;
     const guest = this.role === 'guest', w = this.w = new World(getMap(cfg.map), { mode: cfg.mode, diff: cfg.diff, solo: !isOnline() && who.length === 1, remote: guest });
     who.forEach((o, i) => { const p = makePlayer(i, { name: String(o.name || 'Friend').slice(0, 14), skin: SKINS[o.skin] ? o.skin : 1, team: cfg.mode === 'duel' ? i : 0 }); if (o.bot && !guest) p.ai = new Bot(p, cfg.mode === 'duel' ? cfg.diff : 2); w.addPlayer(p); });
     this.nextUp = UP_EVERY; this.lastUp = 0; this.hist = []; this.seq = this.ack = this.lastAct = 0; this.evq = []; this.paused = false; this.pend = null; this.slings = 0; UI.slotEls = []; Input.reset(); this.r.setWorld(w); Snd.music(true, w.map.theme);
     this.phase = 'count'; this.count = cfg.mode === 'duel' || isOnline() ? 3 : 1; this.shown = 99; $('cv').focus?.();
   },
-  toMenu(msg) { if (isOnline() && Net.conn) { Net.send({ k: 'bye' }); const run = Net.run; setTimeout(() => { if (Net.run === run && this.phase === 'menu') Net.close(); }, 150); } else Net.close(); this.role = null; UI.closeDialog(); UI.pickHide(); $('hud').hidden = true; $('hint').hidden = true; $('banner').hidden = true; $('menu').hidden = false; this.paused = false; UI.menu(); this.attract(); if (history.state?.g) history.back(); if (msg) UI.toast(msg, 5000); },
+  toMenu(msg) { this.setHold(''); if (isOnline() && Net.conn) { Net.send({ k: 'bye' }); const run = Net.run; setTimeout(() => { if (Net.run === run && this.phase === 'menu') Net.close(); }, 150); } else Net.close(); this.role = null; UI.closeDialog(); UI.pickHide(); $('hud').hidden = true; $('hint').hidden = true; $('banner').hidden = true; $('menu').hidden = false; this.paused = false; UI.menu(); this.attract(); nav(() => { if (history.state?.g) history.back(); }); if (msg) UI.toast(msg, 5000); },
 
   // ---- online ----
-  // room: only set for a private game with a friend, through an invite link
-  online(cfg, room) {
+  // room: only set for a private game with a friend. queue: which players to be matched with, normally those in the same mode
+  online(cfg, room, queue = cfg.mode) {
     this.role = null; this.friend = null; UI.finding(cfg, room);
-    Net.find(room ? 'with-' + room : cfg.mode, {
-      wait: () => UI.findNote(room ? 'Waiting for your friend to open the link…' : 'You are in line. Waiting for another player…'),
-      join: role => { this.role = role; UI.findNote('Found someone. Starting…'); if (role === 'guest') Net.send({ k: 'hi', name: Store.d.name, skin: Store.d.skin }); },
+    Net.find(queue, room, {
+      wait: () => { this.role = null; UI.findNote(room ? Plat.waitText : 'You are in line. Waiting for another player…'); },
+      join: role => { this.role = role; UI.findNote('Found someone. Starting…'); if (role === 'guest') Net.send({ k: 'hi', id: Net.id, name: Store.d.name, skin: Store.d.skin }); },
+      away: s => { if (this.phase === 'menu') { this.role = null; UI.findNote(s); } else this.setHold(s); },
+      back: () => { if (this.hold) { this.setHold(''); this.catchUp(); } },
       data: m => { if (this.role === 'host') this.onHost(m, cfg); else try { this.onGuest(m); } catch (e) { console.error('Bad message from host', e); } },
-      close: () => { if (this.phase === 'menu') this.online(cfg, room); else if (this.role === 'guest') this.toMenu('The other player left.'); else this.friendLeft(); },
-      error: t => this.toMenu(t),
+      close: () => { if (this.phase === 'menu') this.online(cfg, room, queue); else if (this.role === 'guest') this.toMenu('The other player left.'); else this.friendLeft(); },
+      error: t => { this.role = null; Net.close(); UI.findFail(t, cfg, room, queue); },
     });
   },
+  // Freezes an online match while somebody's connection is down
+  setHold(s) { if (this.hold === s) return; this.hold = s; const h = $('hint'); h.hidden = !s; if (s) { h.textContent = s; Input.reset(); } },
+  // After a gap messages may be missing: the guest asks for everything, the host sends everything
+  catchUp() { this.quiet = 0; if (this.phase === 'menu') return; if (this.role === 'guest') Net.send({ k: 'sync' }); else if (this.role === 'host') this.resync(); },
+  heard() { this.quiet = 0; if (this.hold) { this.setHold(''); this.catchUp(); } },
+  resync() {
+    const w = this.w, q = this.pend; Net.send({ ...this.first, back: 1 }); w.players.forEach((p, i) => Net.send({ k: 'up', i, l: p.upList })); this.netT = Net.allTiles(w, this.cfg.map); this.snapT = 0;
+    if (this.phase === 'pick') { if (q && !q.done[1]) this.sendPick(); } else if (this.phase === 'over') Net.send(this.last); else Net.send({ k: 'go' });
+  },
   onHost(m, cfg) {
-    this.quiet = 0; if (m.k === 'ping') return;
+    this.heard(); if (m.k === 'ping') return;
     const w = this.w, p = w && w.players[1];
-    if (m.k === 'hi') { if (this.phase !== 'menu') return; this.friend = { name: String(m.name || 'Friend').slice(0, 14), skin: SKINS[m.skin] ? m.skin : 1 }; this.startOnline(cfg); return; }
+    if (m.k === 'hi') {
+      if (this.phase !== 'menu') { if (m.id && this.friend && m.id !== this.friend.id) { this.friend.id = m.id; this.resync(); } return; } // came back after reloading the page
+      this.friend = { id: m.id, name: Plat.name(String(m.name || 'Friend').slice(0, 14)), skin: SKINS[m.skin] ? m.skin : 1 }; this.startOnline(cfg); return;
+    }
+    if (m.k === 'sync' && this.phase !== 'menu') return this.resync();
     if (this.phase === 'menu' || !p) return;
     if (m.k === 'i') {
       const n = v => Number.isFinite(v) ? v : 0; this.ack = n(m.n); if (this.phase !== 'play') return; p.cx = n(m.cx); p.cy = n(m.cy); p.ch = !!m.ch && !p.dead; [p.ax, p.ay] = norm(n(m.ax), n(m.ay)); p.pw = clamp(n(m.pw), 0, 1);
-      if (Array.isArray(m.ev)) for (const e of m.ev.slice(0, 8)) { if (e[0] === 'r') { const [x, y] = norm(n(e[1]), n(e[2])); w.sling(p, x, y, clamp(n(e[3]), 0, 1), clamp(n(e[4]) | 0, 0, p.up.hyper ? 2 : 1)); } else if (e[0] === 's') w.shield(p); else if (e[0] === 'a') w.ability(p, n(e[1]) | 0); }
+      if (Array.isArray(m.ev)) for (const e of m.ev.slice(0, 8)) { this.got++; if (e[0] === 'r') { const [x, y] = norm(n(e[1]), n(e[2])); w.sling(p, x, y, clamp(n(e[3]), 0, 1), clamp(n(e[4]) | 0, 0, p.up.hyper ? 2 : 1)); } else if (e[0] === 's') w.shield(p); else if (e[0] === 'a') w.ability(p, n(e[1]) | 0); }
     } else if (m.k === 'picked') this.choose(1, m.id); else if (m.k === 'reroll') this.reroll(1); else if (m.k === 'bye') this.friendLeft();
   },
-  startOnline(cfg) { const who = [{ name: Store.d.name, skin: Store.d.skin }, this.friend]; if (who[0].skin === who[1].skin) who[1] = { ...who[1], skin: (who[1].skin + 1) % 8 }; Net.send({ k: 'start', cfg: { mode: cfg.mode, diff: cfg.diff, map: cfg.map, who: 'host' }, who }); this.begin(cfg, who, 0); },
+  startOnline(cfg) { const who = [{ name: Store.d.name, skin: Store.d.skin }, { name: this.friend.name, skin: this.friend.skin }]; if (who[0].skin === who[1].skin) who[1] = { ...who[1], skin: (who[1].skin + 1) % 8 }; this.first = { k: 'start', r: ++this.round, cfg: { mode: cfg.mode, diff: cfg.diff, map: cfg.map, who: 'host' }, who }; Net.send(this.first); this.begin(cfg, who, 0); },
   friendLeft() {
     if (this.role === 'guest') return this.toMenu('The other player left.');
-    if (this.role !== 'host' || this.phase === 'menu') return; const p = this.w.players[1];
+    if (this.role !== 'host' || this.phase === 'menu') return; const p = this.w.players[1]; this.setHold('');
     this.role = null; Net.close(); if (this.phase === 'over') return UI.toast('The other player left.'); if (p) { p.ai = new Bot(p, 1); p.ch = false; p.name += ' (bot)'; UI.toast(p.name.replace(' (bot)', '') + ' left. A bot takes over.', 4500); if (this.pend && !this.pend.done[1]) this.choose(1, pick(this.pend.ids[1])); }
   },
   onGuest(m) {
-    this.quiet = 0; if (m.k === 'ping') return;
+    this.heard(); if (m.k === 'ping') return;
     const w = this.w;
-    if (m.k === 'start') { if (!MODES[m.cfg.mode]) return; return this.begin(m.cfg, m.who.slice(0, 2), 1); }
-    if (m.k === 'bye') return this.friendLeft(); if (this.phase === 'menu') return;
-    if (m.k === 's') { Net.unpack(w, m, this.me, this); this.nextUp = m.nu; for (const [i, t] of m.l) { if (t === -1) w.crumbs.set(i, { t: 1, st: 0 }); else { w.tiles[i] = t; w.crumbs.delete(i); } } runFx(m.x); if (this.phase === 'count' && this.count <= 0) this.phase = 'play'; }
+    if (m.k === 'start') { if (!MODES[m.cfg.mode] || (m.back && m.r === this.round && this.phase !== 'menu')) return; this.round = m.r; return this.begin(m.cfg, m.who.slice(0, 2).map(o => ({ ...o, name: Plat.name(o.name) })), 1); }
+    if (m.k === 'bye' || m.k === 'hi') return this.friendLeft(); if (this.phase === 'menu') return; // 'hi': the host has reloaded the page, the match is gone
+    if (m.k === 's') { Net.unpack(w, m, this.me, this); this.nextUp = m.nu; this.got = m.ac | 0; for (const [i, t] of m.l) { if (t === -1) w.crumbs.set(i, { t: 1, st: 0 }); else { w.tiles[i] = t; w.crumbs.delete(i); } } runFx(m.x); if (this.phase === 'count' && this.count <= 0) this.phase = 'play'; }
     else if (m.k === 'up') { const p = w.players[m.i]; if (p) { p.upList = m.l.filter(id => UP[id]); p.up = {}; p.upList.forEach(id => { p.up[id] = 1; }); w.recalc(p); } }
     else if (m.k === 'pick') { this.phase = 'pick'; Input.reset(); UI.pick(m.ids.filter(i => UP[i]).slice(0, 7), m.title, 'The game waits for both of you.', id => { this.seen(id); Net.send({ k: 'picked', id }); UI.pickNote('Waiting for the other player…'); }, m.rr ? () => Net.send({ k: 'reroll' }) : null); }
     else if (m.k === 'go') { UI.pickHide(); this.phase = 'play'; this.hist.length = 0; }
@@ -106,7 +119,7 @@ const game = {
   pause() { if (this.phase !== 'play' && this.phase !== 'count') return; if (!isOnline()) this.paused = true; Input.reset(); this.showPause(); },
   showPause() { const p = this.w.players[this.me]; UI.dialog(isOnline() ? 'Menu' : 'Paused', [el('p', { text: isOnline() ? 'The match keeps running while this is open.' : THEMES[this.w.map.theme] ? this.w.map.name : '' }), ...(p.upList.length ? [el('b', { text: 'Your upgrades' }), UI.ups(p)] : [el('p', { text: `Your first upgrade arrives in ${Math.max(0, Math.ceil(this.nextUp - this.w.clock))} seconds.` })]), el('div', { cls: 'row' }, UI.btn('Resume', () => this.resume(), true), UI.btn('How to play', () => UI.help()), UI.btn('Settings', () => UI.settings()), UI.btn('Quit to menu', () => this.toMenu()))]); },
   resume() { UI.closeDialog(); this.paused = false; },
-  finish(m) { if (this.phase === 'over') return; this.phase = 'over'; const w = this.w; m = { k: 'over', ...m, c: r1(w.clock), p: w.players.map(p => ({ s: p.score, kl: p.kills, ko: p.kos, d: p.deaths, v: Math.round(p.bestV) })) }; if (this.role === 'host') Net.send(m); this.results(m); },
+  finish(m) { if (this.phase === 'over') return; this.phase = 'over'; const w = this.w; m = { k: 'over', ...m, c: r1(w.clock), p: w.players.map(p => ({ s: p.score, kl: p.kills, ko: p.kos, d: p.deaths, v: Math.round(p.bestV) })) }; this.last = m; if (this.role === 'host') Net.send(m); this.results(m); },
   results(m) {
     const w = this.w, me = m.p[this.me] || m.p[0], key = this.cfg.mode + ':' + this.cfg.map, b = Store.d.best, mode = this.cfg.mode, st = (n, v) => el('div', {}, el('b', { text: String(v) }), n); let title, body = [], note = ''; Input.reset(); Snd.music(false);
     if (mode === 'survival') { title = 'You lasted ' + fmtTime(m.c); if (m.c > (b[key] || 0)) { note = b[key] ? `New best. Your old record was ${fmtTime(b[key])}.` : 'First time on the board for this map.'; b[key] = m.c; } else note = `Your best here is ${fmtTime(b[key])}.`; body = [st('Score', m.p.reduce((s, q) => s + q.s, 0).toLocaleString('en')), st('Destroyed', m.p.reduce((s, q) => s + q.kl, 0)), st('Top speed', Math.round(me.v / T) + ' m/s')]; Snd.play('lose'); }
@@ -119,17 +132,19 @@ const game = {
 
   // ---- input actions ----
   // dir: aim chosen by dragging an ability button on a touch screen
-  act(k, i, dir) { if (this.phase !== 'play' || this.paused || this.w.players[this.me].dead) return; if (dir) { const p = this.w.players[this.me]; Input.held = { dir, t: .2 }; p.cx = p.x + dir[0] * 340; p.cy = p.y + dir[1] * 340; } if (this.role === 'guest') { this.evq.push(k === 's' ? ['s'] : ['a', i]); return; } const p = this.w.players[this.me]; if (k === 's') this.w.shield(p); else this.w.ability(p, i); },
+  act(k, i, dir) { if (this.phase !== 'play' || this.paused || this.hold || this.w.players[this.me].dead) return; if (dir) { const p = this.w.players[this.me]; Input.held = { dir, t: .2 }; p.cx = p.x + dir[0] * 340; p.cy = p.y + dir[1] * 340; } if (this.role === 'guest') { this.evq.push(k === 's' ? ['s'] : ['a', i]); return; } const p = this.w.players[this.me]; this.acts++; if (k === 's') this.w.shield(p); else this.w.ability(p, i); },
   release(ax, ay, pw) {
-    const w = this.w, p = w.players[this.me]; if (this.phase !== 'play' || this.paused || p.dead) { p.ch = false; return; } const ov = p.over; if (pw < .1) { p.ch = false; p.pw = 0; return; }
+    const w = this.w, p = w.players[this.me]; if (this.phase !== 'play' || this.paused || this.hold || p.dead) { p.ch = false; return; } const ov = p.over; if (pw < .1) { p.ch = false; p.pw = 0; return; }
     if (this.role === 'guest') { this.evq.push(['r', r2(ax), r2(ay), r2(pw), ov]); this.lastAct = this.seq + 1; }
-    w.actor = this.me; if (w.sling(p, ax, ay, pw, ov)) this.slings++; w.actor = -1;
+    w.actor = this.me; if (w.sling(p, ax, ay, pw, ov)) { this.slings++; this.acts++; } w.actor = -1;
   },
 
   // ---- main loop ----
   tick(d, draw) {
     const w = this.w; if (!w) return; let sd = d; this.beat(d); if (this.w !== w) return;
-    if (this.phase === 'menu') { this.sim(d * .8, d); if (w.players.some(p => p.kos >= 9) || w.t > 90) this.attract(); }
+    const on = !this.paused && !this.hold && /count|play|pick/.test(this.phase); if (on !== this.on) { this.on = on; Plat.playing(on); }
+    if (this.hold) sd = 0;
+    else if (this.phase === 'menu') { this.sim(d * .8, d); if (w.players.some(p => p.kos >= 9) || w.t > 90) this.attract(); }
     else if (this.phase === 'count') { if (!this.paused) this.count -= d; const n = Math.ceil(this.count); if (n !== this.shown && !this.paused) { this.shown = n; if (n > 0 && this.cfg.mode === 'duel' || n > 0 && isOnline()) { UI.banner(String(n), 900); Snd.play('count'); } else if (n <= 0) { UI.banner(this.cfg.mode === 'duel' ? 'Sling!' : w.map.name, 1300); Snd.play('count', 1, 2); if (this.role !== 'guest') this.phase = 'play'; } } if (this.role === 'host') this.sendSnap(d); }
     else if (this.phase === 'play' && !this.paused) sd = this.play(d);
     else if (this.phase === 'pick') { sd = 0; if (this.pend && isOnline()) { this.pend.t -= d; if (this.pend.t < 10) UI.pickNote(`Choosing for you in ${Math.max(0, Math.ceil(this.pend.t))}…`); if (this.pend.t <= 0) this.pend.ids.forEach((l, i) => this.choose(i, pick(l))); } }
@@ -138,8 +153,8 @@ const game = {
     if (!draw) { Fx.update(d); return; }
     // Drop resolution if this machine cannot keep up
     this.fps = lerp(this.fps, Math.min(36, d * 1000), .015); /* capped, so a single hiccup does not count as a slow phone */ this.fpsT += d; if (Store.d.set.q === 'auto' && this.fpsT > 2.5 && this.phase === 'play') { this.fpsT = 0; this.adapt(); }
-    Fx.update(this.paused || this.phase === 'pick' ? 0 : Math.min(d, sd + d * .35)); const menu = this.phase === 'menu', mate = w.players.find((p, i) => i !== this.me && !p.dead);
-    this.r.frame(this.paused || this.phase === 'pick' ? 0 : d, menu ? 0 : this.me, { menu, zoom: menu ? .8 : 1, shake: menu ? 0 : Store.d.set.shake, spect: mate, aim: Input.abDir() });
+    Fx.update(this.paused || this.hold || this.phase === 'pick' ? 0 : Math.min(d, sd + d * .35)); const menu = this.phase === 'menu', mate = w.players.find((p, i) => i !== this.me && !p.dead);
+    this.r.frame(this.paused || this.hold || this.phase === 'pick' ? 0 : d, menu ? 0 : this.me, { menu, zoom: menu ? .8 : 1, shake: menu ? 0 : Store.d.set.shake, spect: mate, aim: Input.abDir() });
     if (menu) UI.hero(performance.now() / 1000); else UI.hud(this); Snd.slow = w.ts;
   },
   // One step down at a time. If a step does not help (a phone saving battery at 30 frames), it is taken back.
@@ -153,7 +168,8 @@ const game = {
   beat(d) {
     if (!isOnline() || !Net.conn || !Net.conn.open || this.phase === 'menu') { this.quiet = 0; return; }
     this.quiet += d; if ((this.pingT = (this.pingT || 0) - d) <= 0) { this.pingT = 1; Net.send({ k: 'ping' }); }
-    if (this.quiet > 8) { this.quiet = 0; if (this.role === 'guest') this.toMenu('Lost the connection to the other player.'); else this.friendLeft(); }
+    if (this.quiet > Plat.holdAfter && !this.hold) this.setHold('Waiting for the other player…');
+    if (this.quiet > Plat.patience) { this.quiet = 0; if (this.role === 'guest') this.toMenu('Lost the connection to the other player.'); else this.friendLeft(); }
   },
   sim(d, rdt) {
     const w = this.w, n = Math.max(1, Math.ceil(d / (this.fps > 22 ? .0172 : .0105))); for (let i = 0; i < n; i++) { for (const p of w.players) if (p.ai) p.ai.think(w, d / n); w.step(d / n); }
@@ -179,13 +195,15 @@ const game = {
     if (w.clock >= this.nextUp) { this.lastUp = w.clock; this.nextUp = w.clock + UP_EVERY; return this.startPick('Choose an upgrade'); }
     if (w.bonus > 0) { w.bonus--; this.startPick('Boss reward'); }
   },
-  sendSnap(d) { this.snapT -= d; if (this.snapT > 0 || Net.busy()) return; this.snapT = 1 / 30; const m = Net.pack(this.w, this.ack); m.nu = this.nextUp; Net.sendSnap(m, this.netFx || [], this.netT || []); this.netFx = []; this.netT = []; },
+  sendSnap(d) { this.snapT -= d; if (this.snapT > 0 || Net.busy()) return; const m = Net.pack(this.w, this.ack); m.nu = this.nextUp; m.ac = this.acts; this.snapT = Math.max(Plat.rate, Net.sendSnap(m, this.netFx || [], this.netT || []) / 8e4 * (Plat.rate > .04)); /* where the rate is limited, big scenes are sent less often */ this.netFx = []; this.netT = []; },
   guestStep(d) {
     const w = this.w, p = w.players[this.me]; this.seq++; w.actor = this.me; const n = Math.max(1, Math.ceil(d / .0105)); for (let i = 0; i < n; i++) { w.step(d / n); if (!p.dead) w.stepPlayer(p, d / n, d / n); } w.clock += d;
     const q = w.fxq; w.fxq = []; runFx(q.filter(f => PRED_FX.has(f[0]))); w.tileq = []; Net.coast(w, d, this.me); this.hist.push({ n: this.seq, x: p.x, y: p.y, vx: p.vx, vy: p.vy }); if (this.hist.length > 240) this.hist.shift();
-    this.inT -= d; if (this.inT <= 0 || this.evq.length) { this.inT = 1 / 60; Net.send({ k: 'i', n: this.seq, ch: p.ch ? 1 : 0, ax: r2(p.ax), ay: r2(p.ay), pw: r2(p.pw), cx: Math.round(p.cx), cy: Math.round(p.cy), ev: this.evq }); this.evq = []; }
+    this.inT -= d; if (this.inT <= 0 || this.evq.length) { this.inT = Plat.inRate; Net.send({ k: 'i', n: this.seq, ch: p.ch ? 1 : 0, ax: r2(p.ax), ay: r2(p.ay), pw: r2(p.pw), cx: Math.round(p.cx), cy: Math.round(p.cy), ev: this.evq }); this.evq = []; }
   },
 };
+
+const nav = f => { try { f(); } catch { /* embedded pages may not touch the browser history */ } };
 
 // ---- Mouse, touch and keyboard ----
 const Input = {
@@ -238,4 +256,4 @@ const Input = {
     else if (r.view) { p.cx = r.view.x + this.mx / r.cam.z; p.cy = r.view.y + this.my / r.cam.z; }
   },
 };
-game.boot();
+if (Plat.ready) Plat.ready(() => game.boot()); else game.boot();

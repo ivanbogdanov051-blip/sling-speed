@@ -32,6 +32,7 @@ const UI = {
   },
   init() {
     const d = Store.d, c = this.cfg; Object.assign(c, d.cfg || {}); d.set = Object.assign({ mus: .45, sfx: .7, shake: matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1, aim: 'pull', q: 'auto', side: 'right', vib: 1 }, d.set); document.body.classList.toggle('touch', TOUCH); d.best = d.best || {}; if (d.maps !== 2) { d.maps = 2; for (const k in d.best) if (k.startsWith('rush:')) delete d.best[k]; } /* the courses are longer now, so old times no longer compare */ d.seen = d.seen || {}; d.name = d.name || 'Square'; d.skin = SKINS[d.skin] ? d.skin : 0;
+    if (Plat.names) $('name').replaceWith(el('select', { id: 'name', 'aria-label': 'Your name' }, ...Plat.names.map(n => el('option', { text: n }))));
     $('name').value = d.name; $('name').oninput = e => { d.name = e.target.value.trim() || 'Square'; Store.save(); };
     $('play').onclick = () => { Snd.init(); this.save(); game.launch(); };
     $('online').onclick = () => { Snd.init(); this.save(); game.online(game.setup()); }; if (c.who === 'host') c.who = c.mode === 'duel' ? 'bot' : 'solo';
@@ -75,8 +76,8 @@ const UI = {
       tip('Watch out for', 'Snipers: when the red line stops moving, move. Thieves run off with power-ups until you catch them. Priests put skeletons back together, so go for them first.'),
       tip('Upgrades', 'You choose 1 of 5 after a minute at the latest. Every enemy you destroy takes 5 seconds off the wait. Many upgrades unlock their own upgrades: Third Sling can lead to Dash Protocol, and that to Phantom Dash. Owning two matching upgrades can unlock a Fusion.'),
       tip('Health', 'You slowly heal all the time.'),
-      tip('Online', 'Press Play online and you are matched with the next player in the same mode. To play with a friend, press Invite a friend and send them the link.'),
-      tip('Co-op', 'If your partner goes down, stay next to them to revive them.'), ...(TOUCH ? [tip('Full screen', $('fsBtn').hidden ? 'On an iPhone, open the Share menu in Safari and choose Add to Home Screen.' : 'Use the Full screen button in the menu. Turning the phone sideways shows more of the map.')] : [])), el('div', { cls: 'row' }, this.back())]);
+      tip('Online', 'Press Play online and you are matched with the next player in the same mode. ' + Plat.friendTip),
+      tip('Co-op', 'If your partner goes down, stay next to them to revive them.'), ...(TOUCH ? [tip('Full screen', ($('fsBtn').hidden ? Plat.screenTip : 'Use the Full screen button in the menu. ') + 'Turning the phone sideways shows more of the map.')] : [])), el('div', { cls: 'row' }, this.back())]);
   },
   settings() {
     const s = Store.d.set, rng = (id, k, f) => { const i = el('input', { type: 'range', min: 0, max: 1, step: .05, id }); i.value = s[k]; i.oninput = () => { s[k] = +i.value; Store.save(); Snd.vol = s.sfx; Snd.mvol = s.mus; Snd.setVol(); if (f) f(); }; return i; };
@@ -93,14 +94,13 @@ const UI = {
     const btns = RAR.map((r, i) => el('button', { text: r.n, style: '--c:' + r.c, 'aria-pressed': 'false', onclick: e => { st.r = st.r === i ? -1 : i; st.n = 60; btns.forEach((b, j) => b.setAttribute('aria-pressed', String(j === st.r))); list.scrollTop = 0; draw(); } }));
     bar.append(inp, ...btns); this.dialog(`All ${UPS.length.toLocaleString('en')} upgrades`, [bar, count, list, el('div', { cls: 'row' }, this.back())], true); draw();
   },
-  // Shown while the game looks for another player. room = private game through an invite link
+  // Shown while the game looks for another player. room = private game with a friend
   finding(cfg, room) {
-    const link = room && location.origin + location.pathname + '?with=' + room + '&m=' + cfg.mode + '&map=' + cfg.map, copy = l => navigator.clipboard?.writeText(l).then(() => this.toast('Link copied. Send it to your friend.'), () => this.toast('Could not copy the link.'));
-    const share = l => navigator.share ? navigator.share({ title: 'Sling Speed', text: 'Play Sling Speed with me', url: l }).catch(() => {}) : copy(l);
-    const invite = () => { const r = room || Array.from({ length: 10 }, () => pick('abcdefghijkmnpqrstuvwxyz23456789'.split(''))).join(''); if (!room) game.online(cfg, r); share(link || location.origin + location.pathname + '?with=' + r + '&m=' + cfg.mode + '&map=' + cfg.map); };
-    this.dialog(room ? 'Playing with a friend' : 'Looking for a player', [el('p', { text: room ? 'As soon as your friend opens the link, the game starts by itself.' : `You are matched with the next person who presses Play online in ${MODES[cfg.mode][0]}. No code needed.` }), el('p', { id: 'findNote', cls: 'wait', text: 'Connecting…' }),
-      el('div', { cls: 'row' }, ...(location.protocol.startsWith('http') ? [this.btn(room ? 'Send the link again' : 'Invite a friend', invite, true)] : []), this.btn('Play a bot instead', () => game.launch({ ...cfg, who: 'bot' })), this.btn('Cancel', () => game.toMenu()))]);
+    const f = Plat.finding(cfg, room);
+    this.dialog(room ? 'Playing with a friend' : 'Looking for a player', [el('p', { text: room ? f.text : `You are matched with the next person who presses Play online in ${MODES[cfg.mode][0]}. No code needed.` }), ...f.nodes, el('p', { id: 'findNote', cls: 'wait', text: 'Connecting…' }),
+      el('div', { cls: 'row' }, ...f.btns, this.btn('Play a bot instead', () => game.launch({ ...cfg, who: 'bot' })), this.btn('Cancel', () => game.toMenu()))]);
   },
+  findFail(s, cfg, room, queue) { this.dialog('No connection', [el('p', { text: s }), el('div', { cls: 'row' }, this.btn('Try again', () => game.online(cfg, room, queue), true), this.btn('Play a bot instead', () => game.launch({ ...cfg, who: 'bot' })), this.btn('Main menu', () => game.toMenu()))]); },
   findNote(s) { const n = $('findNote'); if (n) n.textContent = s; },
 
   // ---- upgrade cards ----

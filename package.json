@@ -1,0 +1,12 @@
+{
+  "name": "sling-speed",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build-arena.js",
+    "test": "node tools/build-arena.js && node tests/sim.test.js && node tests/arena.test.js",
+    "release": "node tools/release.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}

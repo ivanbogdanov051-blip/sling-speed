@@ -1,7 +1,7 @@
 'use strict';
-// Online play over PeerJS (WebRTC). The host runs the whole simulation and streams snapshots.
+// Online play. How two players find and reach each other is in site.js or arena.js. The host runs the whole simulation and streams snapshots.
 // The guest predicts its own square locally so slinging feels instant, then blends in corrections.
-const NET_PREFIX = 'slingspeed-4-'; // raise the number whenever the message format changes
+const NET_V = 4; // raise the number whenever the message format changes
 const PF = ['x', 'y', 'vx', 'vy', 's', 'hp', 'maxhp', 'bar', 'slings', 'maxSlings', 'shT', 'shCd', 'shMax', 'shN', 'shCap', 'inv', 'dashT', 'giantT', 'ghostT', 'flyT', 'overT', 'freeT', 'focus', 'ch', 'ax', 'ay', 'pw', 'over', 'ground', 'dead', 'down', 'rev', 'respT', 'score', 'kos', 'kills', 'deaths', 'combo', 'comboT', 'souls', 'volt', 'phoenix', 'nextOver', 'megaT', 'slamT', 'liq', 'wallN', 'bestV', 'spinT', 'rockT', 'bumpT', 'bones', 'ropeT', 'rx', 'ry', 'rl', 'cannT', 'cvx', 'cvy', 'digT', 'smokeT', 'dblT'];
 const BOOLS = new Set(['ch', 'ground', 'dead', 'down', 'nextOver']);
 const PREDICTED = new Set(['x', 'y', 'vx', 'vy', 'ch', 'ax', 'ay', 'pw', 'over', 'focus', 'ground', 'liq']);
@@ -13,63 +13,8 @@ const num = v => typeof v === 'number' ? r2(v) : v === true ? 1 : v === false ||
 
 const Net = {
   peer: null, conn: null, role: null, on: null, run: null,
-  // ---- finding someone to play with: no codes, no list, no account ----
-  // Everyone looking for the same game tries to claim the same well-known address. The first one gets it
-  // and waits there as host. For the next one the address is taken, so they connect to it instead.
-  // Once two players are connected the host gives the address up, and the next pair can use it.
-  // room: the mode for a public match, or the secret part of an invite link for a private one.
-  // cb: {wait(), join(role), data(msg), close(), error(text)}
-  find(room, cb) {
-    this.close(); this.on = cb;
-    if (typeof Peer === 'undefined') return cb.error('The online library did not load.');
-    const run = this.run = {}, live = () => this.run === run && !this.conn, spots = 5; let spot = 0, fails = 0, timer = 0;
-    const address = () => NET_PREFIX + room + '-' + spot;
-    const go = (to, ms, f = claim) => { clearTimeout(timer); if (!live()) return; const p = this.peer; this.peer = null; if (p) p.destroy(); spot = to % spots; timer = setTimeout(() => { if (live()) f(); }, ms); };
-    const trouble = e => {
-      if (!live()) return;
-      if (e.type === 'browser-incompatible') return cb.error('This browser does not support direct connections.');
-      if (++fails > 5) return cb.error(e.type === 'network' ? 'Could not reach the matchmaking server. Check your connection.' : 'The matchmaking server is not answering. Try again in a minute.');
-      go(spot, 700 * fails);
-    };
-    const claim = () => {
-      const peer = this.peer = new Peer(address()), mine = () => this.peer === peer && live();
-      peer.on('open', () => {
-        if (!mine()) return; fails = 0; cb.wait();
-        // Waiting anywhere but the first spot: look again now and then, or two players could miss each other
-        if (spot) timer = setTimeout(() => { if (mine()) go(0, 0); }, 7000 + rand(5000));
-      });
-      peer.on('connection', c => {
-        if (!mine()) { c.on('open', () => { c.send({ k: 'full' }); setTimeout(() => c.close(), 400); }); return; }
-        clearTimeout(timer); this.wire(c, 'host', () => go(0, 200));
-        c.on('open', () => setTimeout(() => { if (this.peer === peer && this.conn === c) peer.disconnect(); }, 1500));
-      });
-      peer.on('error', e => { if (!mine()) return; if (e.type === 'unavailable-id') go(spot, 0, knock); else trouble(e); });
-      peer.on('disconnected', () => { if (mine() && !peer.destroyed) go(spot, 600); });
-    };
-    const knock = () => {
-      const peer = this.peer = new Peer(), mine = () => this.peer === peer && this.run === run; let hello = false;
-      peer.on('open', () => {
-        if (!mine()) return; const c = peer.connect(address(), { reliable: true, serialization: 'json' });
-        // Nobody answers: the player there has just vanished, so try the next spot
-        timer = setTimeout(() => { if (mine() && !hello) { this.conn = null; go(spot + 1, 0); } }, 7000);
-        c.on('data', m => { if (hello || !mine() || !m) return; hello = true; clearTimeout(timer); if (m.k === 'full') { this.conn = null; go(spot, 700 + rand(900)); } });
-        this.wire(c, 'guest', () => { if (mine() && !hello) go(spot, 500 + rand(500)); });
-      });
-      peer.on('error', e => { if (!mine() || hello) return; this.conn = null; if (e.type === 'peer-unavailable') go(spot, rand(100, 700)); else trouble(e); });
-    };
-    claim();
-  },
-  // lost(): the connection ended before the game began
-  wire(c, role, lost) {
-    this.conn = c; let up = false; const cb = this.on;
-    c.on('open', () => { if (this.conn !== c) return; up = true; this.role = role; cb.join(role); });
-    c.on('data', m => { if (this.conn === c && m && typeof m === 'object' && m.k !== 'full') cb.data(m); });
-    const wait = role === 'host' && setTimeout(() => { if (!up && this.conn === c) { this.conn = null; c.close(); lost(); } }, 9000);
-    c.on('close', () => { clearTimeout(wait); if (this.conn !== c) return; this.conn = null; if (up) cb.close(); else lost(); });
-    c.on('error', () => { /* 'close' follows and is what the game reacts to */ });
-  },
   send(m) { if (this.conn && this.conn.open) this.conn.send(m); },
-  busy() { const d = this.conn && this.conn.dataChannel; return d && d.bufferedAmount > 60000; },
+  busy() { return this.conn && Plat.busy(this.conn); },
   close() { const p = this.peer; this.run = null; this.conn = null; this.peer = null; this.role = null; this.on = null; if (p) p.destroy(); },
 
   // ---- host side ----
@@ -86,6 +31,8 @@ const Net = {
     };
     return m;
   },
+  // Everything that has changed on the map so far, for a guest that comes back in the middle of a match
+  allTiles(w, id) { const was = getMap(id).tiles, l = []; w.tiles.forEach((t, i) => { if (t !== was[i]) l.push([i, t]); }); w.crumbs.forEach((c, i) => { if (c.st === 0) l.push([i, -1]); }); return l; },
   // ---- guest side ----
   unpack(w, m, me, game) {
     w.t = m.t; w.clock = m.c; w.stopT = m.st;
@@ -138,6 +85,6 @@ const Net = {
     m.x = fx; m.l = tiles;
     let s = JSON.stringify(m);
     while (s.length > 15000 && (m.x.length || m.z.length > 8 || m.j.length > 12)) { m.x = m.x.slice(0, m.x.length >> 1); if (!m.x.length) { m.z = m.z.slice(0, 8); m.j = m.j.slice(0, m.j.length >> 1); } s = JSON.stringify(m); }
-    this.send(m);
+    this.send(m); return s.length;
   },
 };

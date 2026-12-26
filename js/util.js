@@ -55,6 +55,6 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
 const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(hover:none) and (pointer:coarse)').matches;
 const Store = {
   d: null,
-  load() { try { this.d = JSON.parse(localStorage.getItem('slingspeed') || '{}'); } catch { this.d = {}; } return this.d; },
-  save() { try { localStorage.setItem('slingspeed', JSON.stringify(this.d)); } catch { /* private mode: settings last for this visit only */ } },
+  load() { try { this.d = Plat.load(); } catch { this.d = {}; } return this.d; },
+  save() { try { Plat.save(this.d); } catch { /* private mode: settings last for this visit only */ } },
 };

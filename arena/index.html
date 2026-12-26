@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Sling Speed</title>
+<meta name="description" content="A fast 2D sling platformer: 2000 upgrades, 12 arenas, 10 races, bots, co-op and online duels.">
+<meta name="theme-color" content="#170d36">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv" aria-label="Game"></canvas>
+
+<div id="hud" hidden>
+  <div class="tl"><div class="hp"><i id="hpGhost"></i><b id="hpFill"></b><u id="hpBar"></u><span id="hpNum"></span></div><div id="buffs"></div></div>
+  <div class="tc"><div id="mainInfo"></div><div class="up"><b id="upFill"></b></div><div id="subInfo"></div><b id="upCut" hidden></b><div id="boss" hidden><span id="bossName"></span><div><b id="bossFill"></b></div></div></div>
+  <div class="tr"><div id="score"></div><button id="pauseBtn" class="ico" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
+  <div id="slots"></div>
+</div>
+<div id="hint" hidden></div>
+<div id="banner" hidden></div>
+<div id="toast" role="status" hidden></div>
+
+<main id="menu" class="screen">
+  <h1><span>Sling</span><span>Speed</span></h1>
+  <section class="setup">
+    <div id="modes" class="modes" role="radiogroup" aria-label="Game mode"></div>
+    <div class="row">
+      <div id="who" class="seg" role="radiogroup" aria-label="Play with"></div>
+      <div id="diff" class="seg" role="radiogroup" aria-label="Difficulty"></div>
+    </div>
+    <div id="maps" class="maps" role="radiogroup" aria-label="Map"></div>
+    <div class="row go"><button id="play" class="big" data-iu-start>Play</button><button id="online" class="big cool">Play online</button></div>
+  </section>
+  <aside class="me">
+    <canvas id="hero" width="260" height="260" aria-hidden="true"></canvas>
+    <input id="name" maxlength="14" aria-label="Your name" autocomplete="off" spellcheck="false">
+    <div id="skins" role="radiogroup" aria-label="Your colour"></div>
+    <nav><button data-open="codex">Upgrades</button><button data-open="help">How to play</button><button data-open="settings">Settings</button><button id="fsBtn" hidden>Full screen</button></nav>
+  </aside>
+</main>
+
+<div id="pick" class="screen over" hidden><h2 id="pickTitle"></h2><div id="cards"></div><div class="row"><button id="pickRe" class="btn" hidden>New cards</button><p id="pickNote"></p></div></div>
+<div id="dlg" class="screen over" hidden><div class="panel" id="panel"></div></div>
+
+<script src="js/util.js"></script>
+<script src="js/maps.js"></script>
+<script src="js/arsenal.js"></script>
+<script src="js/upgrades.js"></script>
+<script src="js/foes.js"></script>
+<script src="js/world.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/net.js"></script>
+<script src="js/arena.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/foeart.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+# Generated files: keep them byte for byte, so that a rebuild is not mistaken for a change
+arena/** -text
