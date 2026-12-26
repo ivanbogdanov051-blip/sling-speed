@@ -1,0 +1,6 @@
+// Headless checks: node tests/sim.test.js
+const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
+const root = path.join(__dirname, '..', 'js');
+const src = ['util', 'maps', 'upgrades', 'world', 'bot', 'net'].map(f => fs.readFileSync(path.join(root, f + '.js'), 'utf8')).join('\n');
+const body = fs.readFileSync(path.join(__dirname, 'sim.body.js'), 'utf8');
+vm.runInNewContext(src + '\n' + body, { console, assert, src, process, performance, setTimeout, clearTimeout });

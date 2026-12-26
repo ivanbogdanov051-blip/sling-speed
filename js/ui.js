@@ -1,0 +1,121 @@
+'use strict';
+const $ = id => document.getElementById(id);
+function el(tag, props = {}, ...kids) { const e = document.createElement(tag); for (const k in props) { if (k === 'cls') e.className = props[k]; else if (k === 'style') e.style.cssText = props[k]; else if (k.startsWith('on')) e[k] = props[k]; else if (k === 'text') e.textContent = props[k]; else e.setAttribute(k, props[k]); } e.append(...kids); return e; }
+
+// One small line icon per effect, ability and core category (24x24)
+const ICONS = {
+  blast: 'M12 3l2 5 5-2-2 5 5 2-5 2 2 5-5-2-2 5-2-5-5 2 2-5-5-2 5-2-2-5 5 2z', frost: 'M12 2v20M4 6.5l16 11M20 6.5l-16 11M12 6l-2.5-2M12 6l2.5-2M12 18l-2.5 2M12 18l2.5 2', chain: 'M13 2L5 13h6l-2 9 9-12h-6l3-8z',
+  missile: 'M20 4c-7 0-11 4-13 9l4 4c5-2 9-6 9-13zM7 13l-4 1 3-5M11 17l-1 4 5-3M4 20l3-3', hole: 'M12 12m-3 0a3 3 0 106 0 3 3 0 10-6 0M3 12c0-6 6-9 11-7M21 12c0 6-6 9-11 7M6 6c4-4 13-3 14 4M18 18c-4 4-13 3-14-4', fire: 'M12 2c1 5 6 7 6 13a6 6 0 01-12 0c0-3 2-4 2-7 2 1 3 2 3 4 1-3 2-6 1-10z',
+  halo: 'M12 12m-3 0a3 3 0 106 0 3 3 0 10-6 0M12 2l2 3-2 2-2-2zM4 18l1-4 3 1-1 3zM20 18l-4 0 1-3 3-1z', disc: 'M12 12m-5 0a5 5 0 1010 0 5 5 0 10-10 0M12 7V3M17 12h4M12 17v4M7 12H3M12 12h.01', meteor: 'M9 15m-5 0a5 5 0 1010 0 5 5 0 10-10 0M13 10l8-8M14 14l6-6M9 9l6-6', beam: 'M2 12h13M19 12h3M15 7l5 5-5 5M2 8h7M2 16h7',
+  decoy: 'M4 8h11v11H4zM8 8V4h12v12h-5M7.5 13h.01M11.5 13h.01', shock: 'M12 12h.01M8 8a6 6 0 000 8M16 8a6 6 0 010 8M5 5a10 10 0 000 14M19 5a10 10 0 010 14', turret: 'M5 20h14M8 20l2-6h4l2 6M7 7h8v7H7zM15 10h7', heal: 'M12 21C5 16 3 12 3 8.5A4.5 4.5 0 0112 7a4.5 4.5 0 019 1.5C21 12 19 16 12 21zM12 10v6M9 13h6',
+  time: 'M12 12m-9 0a9 9 0 1018 0 9 9 0 10-18 0M12 6v6l4 3', acid: 'M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M8 15h8', flip: 'M8 21V7M4 11l4-4 4 4M16 3v14M12 13l4 4 4-4', wisp: 'M5 20V10a7 7 0 0114 0v10l-3-2-2 2-2-2-2 2-2-2zM9.5 11h.01M14.5 11h.01', bubble: 'M10 13m-7 0a7 7 0 1014 0 7 7 0 10-14 0M18 6m-3 0a3 3 0 106 0 3 3 0 10-6 0M7 11a4 4 0 012-2', star: 'M12 2l3 7 7 .5-5.5 4.5 2 7L12 17l-6.5 4 2-7L2 9.5 9 9z',
+  hook: 'M20 4L9 15M14 4h6v6M12 18a4.5 4.5 0 11-6-6', blink: 'M3 8h6v6H3zM15 8h6v6h-6zM11 11h2M4 18h4M16 18h4', tstop: 'M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9', slam: 'M12 2v12M7 9l5 5 5-5M3 20h18M6 17l-2-2M18 17l2-2', giant: 'M4 4h16v16H4zM8 9h.01M16 9h.01M8 15h8M1 1l2 2M23 1l-2 2', ghost: 'M5 21V10a7 7 0 0114 0v11l-3.5-3L12 21l-3.5-3zM9 10h.01M15 10h.01',
+  ball: 'M15 15m-6 0a6 6 0 1012 0 6 6 0 10-12 0M11 11L3 3M6 3H3v3', rail: 'M2 10h12v5H2zM14 12h8M6 15v4M18 8l3-3M18 16l3 3', bridge: 'M2 14h20v4H2zM6 14V8M12 14V6M18 14V8M2 10c5 0 7-4 10-4s5 4 10 4', necro: 'M6 13a6 6 0 1112 0v3H6zM9 16v4M12 16v4M15 16v4M9.5 11h.01M14.5 11h.01', boomer: 'M4 20C4 9 9 4 20 4l-2 5c-6 0-9 3-9 9z', drones: 'M9 10h6v5H9zM4 6h5M15 6h5M6.5 6v4H9M17.5 6v4H15M12 15v4',
+  storm: 'M6 14a4 4 0 010-8 6 6 0 0111-1 4.5 4.5 0 011 9M13 11l-3 5h4l-3 6', gate: 'M8 12m-5 0a5 8 0 1010 0 5 8 0 10-10 0M16 5c3 1 5 4 5 7s-2 6-5 7M10 12h9M16 9l3 3-3 3', mirror: 'M3 6h6v6H3zM15 6h6v6h-6zM9 14h6v6H9zM12 2v8', sing: 'M12 12m-4 0a4 4 0 108 0 4 4 0 10-8 0M2 12h6M16 12h6M12 2v6M12 16v6', repulse: 'M12 12h.01M9 9L4 4M4 8V4h4M15 9l5-5M16 4h4v4M9 15l-5 5M4 16v4h4M15 15l5 5M16 20h4v-4', spring: 'M5 20h14M7 16h10M7 16l10-4M17 12H7M12 9V2M9 5l3-3 3 3',
+  mines: 'M12 13m-5 0a5 5 0 1010 0 5 5 0 10-10 0M12 8V4M7 13H3M17 13h4M8 9L6 7M16 9l2-2M12 13h.01', rewind: 'M4 5v5h5M4 10a8 8 0 112 7M12 8v4l3 2', comet: 'M16 8m-5 0a5 5 0 1010 0 5 5 0 10-10 0M11 10L3 18M13 13l-5 8M8 7L3 10', tornado: 'M3 4h18M5 8h13M8 12h9M9 16h5M11 20h2',
+  sling: 'M4 4v7c0 4 4 6 8 6s8-2 8-6V4M12 17v5M12 11h.01M4 6l8 5 8-5', wall: 'M4 3v18M4 12l9-7M4 12l9 7M20 4v4M20 11v3M20 17v3', charge: 'M4 13a8 8 0 0116 0M12 13l4-5M7 18h10M12 13h.01', impact: 'M3 9h7v7H3zM13 12h8M17 8l4 4-4 4M12 4l1 3M12 20l1-3', element: 'M12 2c4 5 7 8 7 12a7 7 0 01-14 0c0-4 3-7 7-12zM9 15a3 3 0 003 3', shield: 'M12 2l8 3v6c0 5-3 9-8 11-5-2-8-6-8-11V5z', heart: 'M12 21C5 16 3 12 3 8.5A4.5 4.5 0 0112 7a4.5 4.5 0 019 1.5C21 12 19 16 12 21z', gear: 'M12 12m-3 0a3 3 0 106 0 3 3 0 10-6 0M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',
+};
+function icon(n) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICONS[n] || ICONS.gear); s.append(p); return s; }
+
+const MODES = {
+  survival: ['Survival', 'Zombies and skeletons never stop. Upgrade every minute.'],
+  rush: ['Rush', 'Race a trap course to the golden portal.'],
+  duel: ['Duel', 'First to 5 knockouts wins.'],
+};
+const UI = {
+  cfg: { mode: 'survival', who: 'solo', diff: 1, arena: 'rooftops', course: 0 }, thumbs: {}, slotEls: [],
+  radio(box, items, val, set) {
+    box.replaceChildren(...items.map(([v, ...kids]) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(v === val), onclick: () => { Snd.init(); Snd.play('ui'); set(v); } }, ...kids)));
+  },
+  init() {
+    const d = Store.d, c = this.cfg; Object.assign(c, d.cfg || {}); d.set = Object.assign({ mus: .45, sfx: .7, shake: matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 1, aim: 'pull', q: 'auto' }, d.set); d.best = d.best || {}; d.seen = d.seen || {}; d.name = d.name || 'Square'; d.skin = SKINS[d.skin] ? d.skin : 0;
+    $('name').value = d.name; $('name').oninput = e => { d.name = e.target.value.trim() || 'Square'; Store.save(); };
+    $('play').onclick = () => { Snd.init(); this.save(); game.launch(); };
+    $('joinForm').onsubmit = e => { e.preventDefault(); Snd.init(); const v = $('joinCode').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (v.length !== 5) return this.toast('Room codes have 5 characters.'); game.join(v); };
+    document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { Snd.init(); Snd.play('ui'); this[b.dataset.open](); }; });
+    $('pauseBtn').onclick = () => game.pause();
+    this.menu(); this.skins();
+  },
+  save() { Store.d.cfg = this.cfg; Store.save(); },
+  menu() {
+    const c = this.cfg, upd = k => v => { c[k] = v; if (k === 'mode' && v === 'duel' && c.who === 'solo') c.who = 'bot'; this.save(); this.menu(); };
+    this.radio($('modes'), Object.entries(MODES).map(([k, [n, t]]) => [k, el('b', { text: n }), el('span', { text: t })]), c.mode, upd('mode'));
+    this.radio($('who'), (c.mode === 'duel' ? [] : [['solo', 'Solo']]).concat([['bot', c.mode === 'duel' ? 'Against a bot' : 'Co-op with a bot'], ['host', c.mode === 'duel' ? 'Against a friend' : 'Co-op with a friend']]), c.who, upd('who'));
+    this.radio($('diff'), [[0, 'Easy'], [1, 'Normal'], [2, 'Hard']], c.diff, upd('diff'));
+    const rush = c.mode === 'rush', list = rush ? COURSES.map((q, i) => ['course' + i, q[0], i]) : ARENAS.map(a => [a[0], a[1], a[0]]), b = Store.d.best;
+    const sc = $('maps').scrollLeft, same = this.lastRush === rush; this.lastRush = rush;
+    this.radio($('maps'), list.map(([id, n, v]) => { const kids = [this.thumb(id), el('span', { text: n })], best = b[c.mode + ':' + id]; if (best) kids.push(el('em', { text: c.mode === 'duel' ? best + (best === 1 ? ' win' : ' wins') : fmtTime(best) })); return [v, ...kids]; }), rush ? c.course : c.arena, upd(rush ? 'course' : 'arena'));
+    if (same) $('maps').scrollLeft = sc; else { const s = $('maps').querySelector('[aria-checked=true]'); if (s) $('maps').scrollLeft = s.offsetLeft - 80; }
+  },
+  thumb(id) { let t = this.thumbs[id]; if (!t) { t = this.thumbs[id] = el('canvas', { width: 344, height: 192 }); drawThumb(t, id); } return t; },
+  skins() { this.radio($('skins'), SKINS.map((s, i) => [i]), Store.d.skin, v => { Store.d.skin = v; Store.save(); this.skins(); }); [...$('skins').children].forEach((b, i) => { b.style.background = `linear-gradient(135deg,${SKINS[i].a},${SKINS[i].b})`; b.setAttribute('aria-label', SKINS[i].n); }); },
+  hero(t) { const c = $('hero').getContext('2d'); c.clearRect(0, 0, 260, 260); c.save(); const j = Math.abs(Math.sin(t * 2.6)), sq = j < .14 ? (.14 - j) * 1.3 : 0; c.fillStyle = `rgba(10,2,30,${.45 - j * .22})`; c.beginPath(); c.ellipse(130, 228, 62 - j * 18, 9, 0, 0, TAU); c.fill(); c.translate(130, 168 - j * 48); drawHero(c, 54, Store.d.skin, { rot: Math.sin(t * 1.3) * .1, sq, lx: Math.sin(t * .9), ly: Math.cos(t * .7) * .5, blink: t % 3.4 < .12, mood: j > .8 ? 'fast' : '' }); c.restore(); },
+  toast(s, ms = 3400) { const t = $('toast'); t.textContent = s; t.hidden = true; void t.offsetWidth; t.hidden = false; clearTimeout(this.tt); this.tt = setTimeout(() => { t.hidden = true; }, ms); },
+  banner(s, ms = 1500) { const t = $('banner'); t.textContent = s; t.hidden = true; void t.offsetWidth; t.hidden = false; clearTimeout(this.bt); this.bt = setTimeout(() => { t.hidden = true; }, ms); },
+  dialog(title, body, wide) { const p = $('panel'); p.className = 'panel' + (wide ? ' wide' : ''); p.replaceChildren(el('h2', { text: title }), ...body); $('dlg').hidden = false; $('dlg').scrollTop = 0; const b = p.querySelector('.big,.btn'); if (b) b.focus({ preventScroll: true }); },
+  closeDialog() { $('dlg').hidden = true; $('panel').replaceChildren(); },
+  btn(t, f, big) { return el('button', { cls: big ? 'big' : 'btn', text: t, onclick: () => { Snd.play('ui'); f(); } }); },
+  back() { return this.btn(game.phase === 'menu' ? 'Back' : 'Back to pause', () => { this.closeDialog(); if (game.phase !== 'menu') game.showPause(); }); },
+
+  help() {
+    const K = s => el('kbd', { cls: 'k', text: s }), tip = (t, ...k) => el('div', {}, el('b', { text: t }), el('span', {}, ...k));
+    this.dialog('How to play', [el('div', { cls: 'tips' },
+      tip('Sling', 'Drag back anywhere, then let go. Time slows while you aim. On a keyboard, hold ', K('WASD'), ' or the arrow keys and release.'),
+      tip('Overcharge', 'Hold a full pull for half a second. When it flashes gold, letting go sends you flying.'),
+      tip('Double sling', 'You have two slings in the air. Walls, hits, kills and landings give slings back, so keep bouncing.'),
+      tip('Shield', 'Press ', K('Space'), ' or right-click. Danger bounces you away instead of hurting you. It recharges in 5 seconds.'),
+      tip('Abilities', 'Up to three, on ', K('Q'), ' ', K('E'), ' ', K('R'), '. They aim at your cursor.'),
+      tip('Zombies', 'Heavy and stubborn. Ram them hard, or knock them into lava, spikes, saws and off ledges.'),
+      tip('Skeletons', 'They fall into a pile and rebuild themselves. Smash the pile before it gets up. Hit knights from behind, from above, or overcharged.'),
+      tip('Upgrades', 'Every minute you choose 1 of 5. Many upgrades unlock their own upgrades: Third Sling can lead to Dash Protocol, and that to Phantom Dash.'),
+      tip('Co-op', 'If your partner goes down, stay next to them to revive them.')), el('div', { cls: 'row' }, this.back())]);
+  },
+  settings() {
+    const s = Store.d.set, rng = (id, k, f) => { const i = el('input', { type: 'range', min: 0, max: 1, step: .05, id }); i.value = s[k]; i.oninput = () => { s[k] = +i.value; Store.save(); Snd.vol = s.sfx; Snd.mvol = s.mus; Snd.setVol(); if (f) f(); }; return i; };
+    const seg = (k, opts) => { const b = el('div', { cls: 'seg', role: 'radiogroup' }), draw = () => this.radio(b, opts, s[k], v => { s[k] = v; Store.save(); draw(); game.applySettings(); }); draw(); return b; };
+    this.dialog('Settings', [el('div', { cls: 'set' }, el('label', { for: 'sMus', text: 'Music' }), rng('sMus', 'mus'), el('label', { for: 'sSfx', text: 'Sound effects' }), rng('sSfx', 'sfx', () => Snd.play('bounce')), el('span', { text: 'Aiming' }), seg('aim', [['pull', 'Pull back'], ['push', 'Point where to go']]), el('span', { text: 'Screen shake' }), seg('shake', [[1, 'Full'], [.4, 'Less'], [0, 'Off']]), el('span', { text: 'Graphics' }), seg('q', [['auto', 'Auto'], ['high', 'High'], ['low', 'Fast']])), el('div', { cls: 'row' }, this.back())]);
+  },
+  item(u, seen) { return el('div', { cls: 'li', style: '--c:' + RAR[u.r].c }, icon(u.icon), el('div', {}, el('b', { text: u.n }), el('span', { text: u.d }), el('small', { text: RAR[u.r].n + ' · ' + u.tag + (u.kind === 'core' && u.req.length ? ' · needs ' + u.req.map(r => UP[r].n).join(' and ') : '') + (seen ? ' · picked before' : '') }))); },
+  codex() {
+    const st = { q: '', r: -1, n: 60 }, list = el('div', { cls: 'list' }), count = el('small', {}), bar = el('div', { cls: 'filters' }), inp = el('input', { type: 'text', placeholder: 'Search, for example "wall" or "dash"', 'aria-label': 'Search upgrades' });
+    const match = () => UPS.filter(u => (st.r < 0 || u.r === st.r) && (!st.q || (u.n + ' ' + u.d + ' ' + u.tag).toLowerCase().includes(st.q)));
+    const draw = () => { const m = match(); count.textContent = `${m.length} of ${UPS.length} upgrades. You have picked ${Object.keys(Store.d.seen).length} different ones so far.`; list.replaceChildren(...m.slice(0, st.n).map(u => this.item(u, Store.d.seen[u.id]))); };
+    list.onscroll = () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 300 && st.n < match().length) { const m = match(); list.append(...m.slice(st.n, st.n + 60).map(u => this.item(u, Store.d.seen[u.id]))); st.n += 60; } };
+    inp.oninput = () => { st.q = inp.value.toLowerCase().trim(); st.n = 60; list.scrollTop = 0; draw(); };
+    const btns = RAR.map((r, i) => el('button', { text: r.n, style: '--c:' + r.c, 'aria-pressed': 'false', onclick: e => { st.r = st.r === i ? -1 : i; st.n = 60; btns.forEach((b, j) => b.setAttribute('aria-pressed', String(j === st.r))); list.scrollTop = 0; draw(); } }));
+    bar.append(inp, ...btns); this.dialog('All 1000 upgrades', [bar, count, list, el('div', { cls: 'row' }, this.back())], true); draw();
+  },
+  room(code) {
+    const s = el('p', { text: code ? 'Give this code to your friend. They open the game, type it under "Friend\'s room code" and press Join.' : 'Opening a room…' });
+    this.dialog('Play with a friend', [s, ...(code ? [el('div', { cls: 'code', text: code })] : []), el('p', { text: code ? 'Waiting for your friend…' : '' }), el('div', { cls: 'row' }, ...(code && location.protocol.startsWith('http') ? [this.btn('Copy invite link', () => { navigator.clipboard?.writeText(location.origin + location.pathname + '?join=' + code).then(() => this.toast('Link copied'), () => this.toast('Could not copy. The code is ' + code)); })] : []), ...(code ? [this.btn('Copy code', () => { navigator.clipboard?.writeText(code).then(() => this.toast('Code copied'), () => this.toast('Could not copy. The code is ' + code)); })] : []), this.btn('Cancel', () => game.toMenu()))]);
+  },
+
+  // ---- upgrade cards ----
+  pick(ids, title, note, cb) {
+    const box = $('cards'); $('pickTitle').textContent = title; $('pickNote').textContent = note; $('pick').hidden = false; $('pick').scrollTop = 0; let done = false;
+    this.pickCb = i => { if (done || !ids[i]) return; done = true; Snd.play('pick'); [...box.children].forEach((c, j) => { c.classList.add(j === i ? 'sel' : 'no'); c.disabled = true; }); cb(ids[i]); };
+    box.replaceChildren(...ids.map((id, i) => { const u = UP[id], r = RAR[u.r]; return el('button', { cls: 'card ' + r.n.toLowerCase(), style: `--c:${r.c};animation-delay:${i * .06}s`, onclick: () => this.pickCb(i) }, el('div', { cls: 'pic' }, icon(u.icon)), el('div', { cls: 'r' }, el('span', { text: r.n }), el('kbd', { text: String(i + 1) })), el('b', { text: u.n }), el('p', { text: u.d }), el('small', { text: u.tag })); }));
+    Snd.play('full');
+  },
+  pickNote(s) { $('pickNote').textContent = s; },
+  pickHide() { $('pick').hidden = true; this.pickCb = null; },
+
+  // ---- HUD ----
+  buildSlots(p) {
+    const mk = (ic, key, f, cls) => { const b = el('button', { cls: 'slot ' + cls, tabindex: -1 }, icon(ic), el('i'), el('em'), el('kbd', { text: key }), el('u')); b.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); f(); }; return b; };
+    const l = [mk('shield', 'Space', () => game.act('s'), 'shield')]; for (let i = 0; i < 3; i++) { const a = p.abil[i]; const b = mk(a ? a.id : 'gear', 'QER'[i], () => game.act('a', i), a ? '' : 'empty'); if (a) b.title = ABIL[a.id].n; l.push(b); } $('slots').replaceChildren(...l); this.slotEls = l; this.slotKey = p.abil.map(a => a.id).join();
+  },
+  set(e, k, v) { if (e['_' + k] !== v) { e['_' + k] = v; if (k === 'text') e.textContent = v; else if (k === 'sx') e.style.transform = `scaleX(${v})`; else if (k === 'sy') e.style.transform = `scaleY(${v})`; else if (k === 'hidden') e.hidden = v; else e.classList.toggle(k, v); } },
+  hud(g) {
+    const w = g.w, p = w.players[g.me], S = this.set; if (!p) return;
+    const h = r2(clamp(p.hp / p.maxhp, 0, 1)); S($('hpFill'), 'sx', h); S($('hpGhost'), 'sx', h); S($('hpBar'), 'sx', r2(clamp(p.bar / 60, 0, 1))); S($('hpNum'), 'text', Math.max(0, Math.ceil(p.hp)) + ' / ' + p.maxhp);
+    const o = w.players[1 - g.me]; S($('mainInfo'), 'text', w.mode === 'duel' && o ? `${p.kos} : ${o.kos}` : fmtTime(w.clock)); S($('upFill'), 'sx', r2(clamp(1 - (g.nextUp - w.clock) / 60, 0, 1)));
+    S($('subInfo'), 'text', w.mode === 'duel' && o ? `You vs ${o.name}. Upgrade in ${Math.max(0, Math.ceil(g.nextUp - w.clock))}s` : `Upgrade in ${Math.max(0, Math.ceil(g.nextUp - w.clock))}s`); S($('score'), 'text', w.mode === 'duel' ? '' : w.mode === 'rush' ? Math.round(clamp(p.x / w.map.goal.x, 0, 1) * 100) + '%' : w.players.reduce((s, q) => s + q.score, 0).toLocaleString('en'));
+    const b = w.enemies.find(e => e.boss); S($('boss'), 'hidden', !b); if (b) { S($('bossName'), 'text', ENEMY[b.type].name); S($('bossFill'), 'sx', r2(clamp(b.hp / b.maxhp, 0, 1))); }
+    const bf = []; if (p.combo > 1) bf.push(p.combo + ' combo'); if (p.overT > 0) bf.push('Overcharge ' + Math.ceil(p.overT)); if (p.freeT > 0) bf.push('Endless slings ' + Math.ceil(p.freeT)); if (p.giantT > 0) bf.push('Giant ' + Math.ceil(p.giantT)); if (p.ghostT > 0) bf.push('Ghost ' + Math.ceil(p.ghostT)); if (p.phoenix > 0) bf.push('Phoenix ready'); if (p.nextOver) bf.push('Next sling overcharged'); if (p.up.pinball && p.wallN > 1) bf.push('Pinball +' + Math.min(10, p.wallN) * 15 + '%'); if (p.st.slow > 0) bf.push('Chilled'); const key = bf.join('|'); if (this.bk !== key) { this.bk = key; $('buffs').replaceChildren(...bf.map(t => el('span', { text: t }))); }
+    if (this.slotKey !== p.abil.map(a => a.id).join() || !this.slotEls.length) this.buildSlots(p);
+    const slot = (e, cd, max, n, cap, on) => { const [, sh, tx, , ct] = e.children, wait = n <= 0; S(sh, 'sy', cd > 0 ? r2(clamp(cd / max, 0, 1)) * (wait ? 1 : .5) : 0); S(tx, 'text', wait && cd > 0 ? String(Math.ceil(cd)) : ''); S(ct, 'text', cap > 1 ? String(n) : ''); S(e, 'on', on); };
+    slot(this.slotEls[0], p.shCd, p.shMax, p.shN, p.shCap, p.shT > 0); p.abil.forEach((a, i) => { if (this.slotEls[i + 1]) slot(this.slotEls[i + 1], a.cd, ABIL[a.id].cd, a.n, p.up[`a:${a.id}:twin`] ? 2 : 1, false); });
+  },
+  ups(p) { return el('div', { cls: 'list', style: 'height:auto;max-height:38vh' }, ...p.upList.map(id => this.item(UP[id]))); },
+};

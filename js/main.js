@@ -1,0 +1,206 @@
+'use strict';
+const PRED_FX = new Set(['sling', 'dash', 'full', 'empty', 'bounce', 'land', 'sonic', 'pad', 'portal', 'splash']);
+const KOS = 5, UP_EVERY = 60, PICK_TIME = 25;
+const isOnline = () => game.role === 'host' || game.role === 'guest';
+
+const game = {
+  w: null, me: 0, role: null, phase: 'menu', cfg: null, nextUp: UP_EVERY, r: null, bots: [], hist: [], seq: 0, lastAct: 0, evq: [], ack: 0, snapT: 0, inT: 0, paused: false, pend: null, slings: 0, fpsT: 0, fps: 16,
+
+  boot() {
+    Store.load(); this.r = new Renderer($('cv')); UI.init(); this.applySettings(); Fx.onBoss = n => UI.banner(n, 2300);
+    addEventListener('resize', () => this.r.resize()); Input.init(); this.attract();
+    let last = performance.now(); const loop = now => { requestAnimationFrame(loop); const d = Math.min(.05, (now - last) / 1000); last = now; this.tick(d, true); }; requestAnimationFrame(loop);
+    // Browsers pause hidden tabs. In online games a worker keeps the match running.
+    try { const wk = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),16)']))); let lt = performance.now(); wk.onmessage = () => { const n = performance.now(), d = Math.min(.05, (n - lt) / 1000); lt = n; if (document.hidden && isOnline()) this.tick(d, false); }; } catch { /* no worker: only affects hidden tabs */ }
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.phase === 'play' && !isOnline()) this.pause(); });
+    const j = new URLSearchParams(location.search).get('join'); if (j) $('joinCode').value = j.slice(0, 5).toUpperCase();
+  },
+  applySettings() { const s = Store.d.set; Snd.vol = s.sfx; Snd.mvol = s.mus; Snd.setVol(); this.r.q = s.q === 'low' ? .8 : s.q === 'high' ? 2 : 1.5; Fx.amount = s.q === 'low' ? .5 : 1; this.r.resize(); },
+  // Two bots play behind the menu
+  attract() {
+    Fx.silent = true; const id = pick(['aurora', 'rooftops', 'peak', 'glacier', 'temple']), w = new World(getMap(id), { mode: 'duel', solo: false }); const sk = randi(0, 7);
+    for (let i = 0; i < 2; i++) { const p = makePlayer(i, { name: '', skin: (sk + i * 3) % 8, team: i }); p.ai = new Bot(p, 1); w.addPlayer(p); for (const u of [['r:wall:star', 'dashfire', 'r:sling:disc'], ['a:storm', 'recoil', 'r:kill:frost']][i]) giveUpgrade(w, p, u); }
+    this.w = w; this.me = 0; Fx.me = -1; Fx.clear(); this.phase = 'menu'; this.r.setWorld(w); this.r.cam.x = w.pw / 2; this.r.cam.y = w.ph / 2; Snd.music(true, w.map.theme); Snd.heat = .15;
+  },
+
+  // ---- starting games ----
+  launch() {
+    const c = UI.cfg, cfg = { mode: c.mode, diff: c.diff, map: c.mode === 'rush' ? 'course' + c.course : c.arena, who: c.who };
+    if (cfg.who === 'host') return this.hostRoom(cfg);
+    this.role = null; this.begin(cfg, [{ name: Store.d.name, skin: Store.d.skin }].concat(cfg.who === 'bot' ? [{ name: pick(BOT_NAMES), skin: (Store.d.skin + randi(1, 7)) % 8, bot: true }] : []), 0);
+  },
+  begin(cfg, who, me) {
+    UI.closeDialog(); UI.pickHide(); $('menu').hidden = true; $('hud').hidden = false; $('hint').hidden = true; this.cfg = cfg; this.me = Fx.me = me; Fx.clear(); Fx.silent = false; Fx.red = 0;
+    const guest = this.role === 'guest', w = this.w = new World(getMap(cfg.map), { mode: cfg.mode, diff: cfg.diff, solo: !isOnline() && who.length === 1, remote: guest });
+    who.forEach((o, i) => { const p = makePlayer(i, { name: String(o.name || 'Friend').slice(0, 14), skin: SKINS[o.skin] ? o.skin : 1, team: cfg.mode === 'duel' ? i : 0 }); if (o.bot && !guest) p.ai = new Bot(p, cfg.mode === 'duel' ? cfg.diff : 2); w.addPlayer(p); });
+    this.nextUp = UP_EVERY; this.hist = []; this.seq = this.ack = this.lastAct = 0; this.evq = []; this.paused = false; this.pend = null; this.slings = 0; UI.slotEls = []; Input.reset(); this.r.setWorld(w); Snd.music(true, w.map.theme);
+    this.phase = 'count'; this.count = cfg.mode === 'duel' || isOnline() ? 3 : 1; this.shown = 99; $('cv').focus?.();
+  },
+  toMenu(msg) { if (isOnline() && Net.conn) Net.send({ k: 'bye' }); const net = Net.peer; if (net) setTimeout(() => { if (Net.peer === net && this.phase === 'menu') Net.close(); }, 150); this.role = null; UI.closeDialog(); UI.pickHide(); $('hud').hidden = true; $('hint').hidden = true; $('banner').hidden = true; $('menu').hidden = false; this.paused = false; UI.menu(); this.attract(); if (msg) UI.toast(msg, 5000); },
+
+  // ---- online ----
+  hostRoom(cfg) {
+    this.role = 'host'; UI.room('');
+    Net.host({
+      ready: code => { if (this.phase === 'menu') UI.room(code); }, join: () => {},
+      data: m => this.onHost(m, cfg), close: () => this.friendLeft(), error: t => { if (this.phase === 'menu' || !Net.conn) this.toMenu(t); },
+    });
+  },
+  onHost(m, cfg) {
+    this.quiet = 0; if (m.k === 'ping') return;
+    const w = this.w, p = w && w.players[1];
+    if (m.k === 'hi') { if (this.phase !== 'menu') return; this.friend = { name: String(m.name || 'Friend').slice(0, 14), skin: SKINS[m.skin] ? m.skin : 1 }; this.startOnline(cfg); return; }
+    if (this.phase === 'menu' || !p) return;
+    if (m.k === 'i') {
+      const n = v => Number.isFinite(v) ? v : 0; this.ack = n(m.n); if (this.phase !== 'play') return; p.cx = n(m.cx); p.cy = n(m.cy); p.ch = !!m.ch && !p.dead; [p.ax, p.ay] = norm(n(m.ax), n(m.ay)); p.pw = clamp(n(m.pw), 0, 1);
+      if (Array.isArray(m.ev)) for (const e of m.ev.slice(0, 8)) { if (e[0] === 'r') { const [x, y] = norm(n(e[1]), n(e[2])); w.sling(p, x, y, clamp(n(e[3]), 0, 1), clamp(n(e[4]) | 0, 0, p.up.hyper ? 2 : 1)); } else if (e[0] === 's') w.shield(p); else if (e[0] === 'a') w.ability(p, n(e[1]) | 0); }
+    } else if (m.k === 'picked') this.choose(1, m.id); else if (m.k === 'bye') this.friendLeft();
+  },
+  startOnline(cfg) { const who = [{ name: Store.d.name, skin: Store.d.skin }, this.friend]; if (who[0].skin === who[1].skin) who[1] = { ...who[1], skin: (who[1].skin + 1) % 8 }; Net.send({ k: 'start', cfg: { mode: cfg.mode, diff: cfg.diff, map: cfg.map, who: 'host' }, who }); this.begin(cfg, who, 0); },
+  friendLeft() {
+    if (this.role === 'guest') return this.toMenu('The host left the game.');
+    if (this.role !== 'host' || this.phase === 'menu') return; const p = this.w.players[1];
+    this.role = null; Net.close(); if (this.phase === 'over') return UI.toast('Your friend left.'); if (p) { p.ai = new Bot(p, 1); p.ch = false; p.name += ' (bot)'; UI.toast('Your friend left. A bot takes over.', 4500); if (this.pend && !this.pend.done[1]) this.choose(1, pick(this.pend.ids[1])); }
+  },
+  join(code) {
+    this.role = 'guest'; UI.dialog('Joining room ' + code, [el('p', { text: 'Connecting to your friend…' }), el('div', { cls: 'row' }, UI.btn('Cancel', () => this.toMenu()))]);
+    Net.join(code, { join: () => Net.send({ k: 'hi', name: Store.d.name, skin: Store.d.skin }), data: m => { try { this.onGuest(m); } catch (e) { console.error('Bad message from host', e); } }, close: () => { if (this.role === 'guest') this.toMenu('The connection to your friend closed.'); }, error: t => this.toMenu(t) });
+  },
+  onGuest(m) {
+    this.quiet = 0; if (m.k === 'ping') return;
+    const w = this.w;
+    if (m.k === 'full') return this.toMenu('That room is already full.');
+    if (m.k === 'start') { if (!MODES[m.cfg.mode]) return; return this.begin(m.cfg, m.who.slice(0, 2), 1); }
+    if (m.k === 'bye') return this.friendLeft(); if (this.phase === 'menu') return;
+    if (m.k === 's') { Net.unpack(w, m, this.me, this); this.nextUp = m.nu; for (const [i, t] of m.l) { if (t === -1) w.crumbs.set(i, { t: 1, st: 0 }); else { w.tiles[i] = t; w.crumbs.delete(i); } } runFx(m.x); if (this.phase === 'count' && this.count <= 0) this.phase = 'play'; }
+    else if (m.k === 'up') { const p = w.players[m.i]; if (p) { p.upList = m.l.filter(id => UP[id]); p.up = {}; p.upList.forEach(id => { p.up[id] = 1; }); w.recalc(p); } }
+    else if (m.k === 'pick') { this.phase = 'pick'; Input.reset(); UI.pick(m.ids.filter(i => UP[i]).slice(0, 7), m.title, 'The game waits for both of you.', id => { this.seen(id); Net.send({ k: 'picked', id }); UI.pickNote('Waiting for your friend…'); }); }
+    else if (m.k === 'go') { UI.pickHide(); this.phase = 'play'; this.hist.length = 0; }
+    else if (m.k === 'over') { this.phase = 'over'; this.results(m); }
+  },
+
+  // ---- upgrades ----
+  startPick(title) {
+    const w = this.w; this.phase = 'pick'; Input.reset(); w.players.forEach(p => { p.ch = false; });
+    const ids = w.players.map(p => makeOffers(p, w.map.feat, w.clock / 60)); this.pend = { ids, done: ids.map(() => false), t: PICK_TIME };
+    if (this.role === 'host') Net.send({ k: 'pick', ids: ids[1], title });
+    UI.pick(ids[0], title, isOnline() ? 'The game waits for both of you.' : Input.touch ? 'Tap a card.' : 'Press 1 to ' + ids[0].length + ', or click a card.', id => { this.seen(id); this.choose(0, id); });
+    w.players.forEach((p, i) => { if (p.ai) { const s = ids[i].slice().sort((a, b) => UP[b].r - UP[a].r); this.choose(i, chance(.6) ? s[0] : pick(s)); } });
+  },
+  seen(id) { Store.d.seen[id] = 1; Store.save(); },
+  choose(i, id) {
+    const q = this.pend; if (!q || q.done[i] || !q.ids[i].includes(id)) return; q.done[i] = true; const p = this.w.players[i]; giveUpgrade(this.w, p, id); if (this.role === 'host') Net.send({ k: 'up', i, l: p.upList });
+    if (i !== this.me && this.w.players.length > 1) UI.toast(p.name + ' took ' + UP[id].n, 2600); if (q.done.every(Boolean)) { this.pend = null; setTimeout(() => { if (this.phase !== 'pick') return; UI.pickHide(); this.phase = 'play'; if (this.role === 'host') Net.send({ k: 'go' }); }, 420); } else if (i === this.me) UI.pickNote('Waiting for your friend…');
+  },
+
+  // ---- pause and results ----
+  pause() { if (this.phase !== 'play' && this.phase !== 'count') return; if (!isOnline()) this.paused = true; Input.reset(); this.showPause(); },
+  showPause() { const p = this.w.players[this.me]; UI.dialog(isOnline() ? 'Menu' : 'Paused', [el('p', { text: isOnline() ? 'The match keeps running while this is open.' : THEMES[this.w.map.theme] ? this.w.map.name : '' }), ...(p.upList.length ? [el('b', { text: 'Your upgrades' }), UI.ups(p)] : [el('p', { text: `Your first upgrade arrives in ${Math.max(0, Math.ceil(this.nextUp - this.w.clock))} seconds.` })]), el('div', { cls: 'row' }, UI.btn('Resume', () => this.resume(), true), UI.btn('How to play', () => UI.help()), UI.btn('Settings', () => UI.settings()), UI.btn('Quit to menu', () => this.toMenu()))]); },
+  resume() { UI.closeDialog(); this.paused = false; },
+  finish(m) { if (this.phase === 'over') return; this.phase = 'over'; const w = this.w; m = { k: 'over', ...m, c: r1(w.clock), p: w.players.map(p => ({ s: p.score, kl: p.kills, ko: p.kos, d: p.deaths, v: Math.round(p.bestV) })) }; if (this.role === 'host') Net.send(m); this.results(m); },
+  results(m) {
+    const w = this.w, me = m.p[this.me] || m.p[0], key = this.cfg.mode + ':' + this.cfg.map, b = Store.d.best, mode = this.cfg.mode, st = (n, v) => el('div', {}, el('b', { text: String(v) }), n); let title, body = [], note = ''; Input.reset(); Snd.music(false);
+    if (mode === 'survival') { title = 'You lasted ' + fmtTime(m.c); if (m.c > (b[key] || 0)) { note = b[key] ? `New best. Your old record was ${fmtTime(b[key])}.` : 'First time on the board for this map.'; b[key] = m.c; } else note = `Your best here is ${fmtTime(b[key])}.`; body = [st('Score', m.p.reduce((s, q) => s + q.s, 0).toLocaleString('en')), st('Destroyed', m.p.reduce((s, q) => s + q.kl, 0)), st('Top speed', Math.round(me.v / T) + ' m/s')]; Snd.play('lose'); }
+    else if (mode === 'rush') { title = 'Finished in ' + fmtTime(m.c); if (!b[key] || m.c < b[key]) { note = b[key] ? `New best. Your old record was ${fmtTime(b[key])}.` : 'Your first time on this course.'; b[key] = m.c; } else note = `Your best here is ${fmtTime(b[key])}.`; body = [st('Falls and knockouts', me.d), st('Destroyed', me.kl), st('Top speed', Math.round(me.v / T) + ' m/s')]; Snd.play('win'); }
+    else { const win = m.win === this.me; title = win ? 'You win the duel' : `${w.players[1 - this.me].name} wins`; if (win) b[key] = (b[key] || 0) + 1; body = [st('Knockouts', `${me.ko} : ${m.p[1 - this.me].ko}`), st('Match time', fmtTime(m.c)), st('Top speed', Math.round(me.v / T) + ' m/s')]; Snd.play(win ? 'win' : 'lose'); }
+    Store.save(); const btns = [], guest = this.role === 'guest', again = cfg => this.role === 'host' ? this.startOnline(cfg) : (UI.cfg.course = cfg.mode === 'rush' ? +cfg.map.slice(6) : UI.cfg.course, this.begin(cfg, w.players.map((p, i) => ({ name: p.name, skin: p.skin, bot: i !== this.me })), 0)); const n = mode === 'rush' ? +this.cfg.map.slice(6) + 1 : 99;
+    if (!guest) { if (n < COURSES.length) btns.push(UI.btn('Next: ' + COURSES[n][0], () => again({ ...this.cfg, map: 'course' + n }), true), UI.btn('Run it again', () => again(this.cfg))); else btns.push(UI.btn(mode === 'duel' ? 'Rematch' : 'Play again', () => again(this.cfg), true)); } btns.push(UI.btn('Main menu', () => this.toMenu()));
+    setTimeout(() => { if (this.phase !== 'over' || this.w !== w) return; const p = w.players[this.me]; UI.dialog(title, [el('p', { text: note }), el('div', { cls: 'stats' }, ...body), ...(guest ? [el('p', { text: 'Your friend can start the next round.' })] : []), ...(p.upList.length ? [el('b', { text: 'Your build' }), UI.ups(p)] : []), el('div', { cls: 'row' }, ...btns)]); }, 900);
+  },
+
+  // ---- input actions ----
+  act(k, i) { if (this.phase !== 'play' || this.paused || this.w.players[this.me].dead) return; if (this.role === 'guest') { this.evq.push(k === 's' ? ['s'] : ['a', i]); return; } const p = this.w.players[this.me]; if (k === 's') this.w.shield(p); else this.w.ability(p, i); },
+  release(ax, ay, pw) {
+    const w = this.w, p = w.players[this.me]; if (this.phase !== 'play' || this.paused || p.dead) { p.ch = false; return; } const ov = p.over; if (pw < .1) { p.ch = false; p.pw = 0; return; }
+    if (this.role === 'guest') { this.evq.push(['r', r2(ax), r2(ay), r2(pw), ov]); this.lastAct = this.seq + 1; }
+    w.actor = this.me; if (w.sling(p, ax, ay, pw, ov)) this.slings++; w.actor = -1;
+  },
+
+  // ---- main loop ----
+  tick(d, draw) {
+    const w = this.w; if (!w) return; let sd = d; this.beat(d); if (this.w !== w) return;
+    if (this.phase === 'menu') { this.sim(d * .8, d); if (w.players.some(p => p.kos >= 9) || w.t > 90) this.attract(); }
+    else if (this.phase === 'count') { if (!this.paused) this.count -= d; const n = Math.ceil(this.count); if (n !== this.shown && !this.paused) { this.shown = n; if (n > 0 && this.cfg.mode === 'duel' || n > 0 && isOnline()) { UI.banner(String(n), 900); Snd.play('count'); } else if (n <= 0) { UI.banner(this.cfg.mode === 'duel' ? 'Sling!' : w.map.name, 1300); Snd.play('count', 1, 2); if (this.role !== 'guest') this.phase = 'play'; } } if (this.role === 'host') this.sendSnap(d); }
+    else if (this.phase === 'play' && !this.paused) sd = this.play(d);
+    else if (this.phase === 'pick') { sd = 0; if (this.pend && isOnline()) { this.pend.t -= d; if (this.pend.t < 10) UI.pickNote(`Choosing for you in ${Math.max(0, Math.ceil(this.pend.t))}…`); if (this.pend.t <= 0) this.pend.ids.forEach((l, i) => this.choose(i, pick(l))); } }
+    else if (this.phase === 'over') { sd = d * .35; if (this.role !== 'guest') this.sim(sd, d); else Net.coast(w, sd, -1); }
+    if (this.paused) sd = 0;
+    if (!draw) { Fx.update(d); return; }
+    // Drop resolution if this machine cannot keep up
+    this.fps = lerp(this.fps, d * 1000, .03); this.fpsT += d; if (Store.d.set.q === 'auto' && this.fpsT > 4) { this.fpsT = 0; if (this.fps > 23 && this.r.q > .7) { this.r.q = Math.max(.7, this.r.q - .25); this.r.resize(); Fx.amount = .6; } }
+    Fx.update(this.paused || this.phase === 'pick' ? 0 : Math.min(d, sd + d * .35)); const menu = this.phase === 'menu', mate = w.players.find((p, i) => i !== this.me && !p.dead);
+    this.r.frame(this.paused || this.phase === 'pick' ? 0 : d, menu ? 0 : this.me, { menu, zoom: menu ? .8 : 1, shake: menu ? 0 : Store.d.set.shake, spect: mate });
+    if (menu) UI.hero(performance.now() / 1000); else UI.hud(this); Snd.slow = w.ts;
+  },
+  // Heartbeat: notice within seconds when the other browser is gone
+  beat(d) {
+    if (!isOnline() || !Net.conn || !Net.conn.open || this.phase === 'menu') { this.quiet = 0; return; }
+    this.quiet += d; if ((this.pingT = (this.pingT || 0) - d) <= 0) { this.pingT = 1; Net.send({ k: 'ping' }); }
+    if (this.quiet > 8) { this.quiet = 0; if (this.role === 'guest') this.toMenu('Lost the connection to your friend.'); else this.friendLeft(); }
+  },
+  sim(d, rdt) {
+    const w = this.w, n = Math.max(1, Math.ceil(d / .0105)); for (let i = 0; i < n; i++) { for (const p of w.players) if (p.ai) p.ai.think(w, d / n); w.step(d / n); }
+    const q = w.fxq; w.fxq = []; runFx(q); if (this.role === 'host') { this.netFx = (this.netFx || []).concat(q.filter(f => !(f.o === 1 && PRED_FX.has(f[0])))).slice(-260); this.netT = (this.netT || []).concat(w.tileq); } w.tileq = [];
+  },
+  play(d) {
+    const w = this.w, p = w.players[this.me]; Input.poll(d); let k = 1;
+    if (!isOnline()) {
+      const slow = w.solo && p.ch && p.focus > 0 && !p.dead; w.ts = damp(w.ts, slow ? (p.up.bullet ? .22 : .38) : 1, slow ? 18 : 24, d); k = w.ts; if (Fx.hit > 0) { Fx.hit -= d; k *= .07; }
+    } else { w.ts = 1; Fx.hit = 0; }
+    if (this.role === 'guest') this.guestStep(d); else { w.clock += d; this.sim(d * k, d); if (this.role === 'host') this.sendSnap(d); this.rules(); }
+    const foes = w.enemies.length; Snd.heat = damp(Snd.heat, clamp(foes / 14 + p.combo * .03 + (w.mode === 'survival' ? w.clock / 600 : .3) + (w.enemies.some(e => e.boss) ? .5 : 0), .1, 1), .8, d);
+    // First-time hint
+    const h = $('hint'), first = !Store.d.taught; if (first && this.slings < 3) { h.hidden = false; const s = Store.d.set.aim === 'pull' ? 'Drag back anywhere, then let go to sling' : 'Drag toward where you want to go, then let go'; if (h.textContent !== s) h.textContent = s; } else if (first && this.slings < 7) { h.textContent = 'Hold a full pull until it flashes gold for a huge sling'; } else if (!h.hidden) { h.hidden = true; if (first) { Store.d.taught = 1; Store.save(); } }
+    return d * k;
+  },
+  rules() {
+    const w = this.w; if (this.phase !== 'play') return;
+    if (w.mode === 'duel') { const i = w.players.findIndex(p => p.kos >= KOS); if (i >= 0) return this.finish({ win: i }); }
+    if (w.mode === 'rush' && w.won) return this.finish({ win: 0 }); if (w.over) return this.finish({ win: -1 });
+    if (w.clock >= this.nextUp) { this.nextUp += UP_EVERY; return this.startPick('Choose an upgrade'); }
+    if (w.bonus > 0) { w.bonus--; this.startPick('Boss reward'); }
+  },
+  sendSnap(d) { this.snapT -= d; if (this.snapT > 0 || Net.busy()) return; this.snapT = 1 / 30; const m = Net.pack(this.w, this.ack); m.nu = this.nextUp; Net.sendSnap(m, this.netFx || [], this.netT || []); this.netFx = []; this.netT = []; },
+  guestStep(d) {
+    const w = this.w, p = w.players[this.me]; this.seq++; w.actor = this.me; const n = Math.max(1, Math.ceil(d / .0105)); for (let i = 0; i < n; i++) { w.step(d / n); if (!p.dead) w.stepPlayer(p, d / n, d / n); } w.clock += d;
+    const q = w.fxq; w.fxq = []; runFx(q.filter(f => PRED_FX.has(f[0]))); w.tileq = []; Net.coast(w, d, this.me); this.hist.push({ n: this.seq, x: p.x, y: p.y, vx: p.vx, vy: p.vy }); if (this.hist.length > 240) this.hist.shift();
+    this.inT -= d; if (this.inT <= 0 || this.evq.length) { this.inT = 1 / 60; Net.send({ k: 'i', n: this.seq, ch: p.ch ? 1 : 0, ax: r2(p.ax), ay: r2(p.ay), pw: r2(p.pw), cx: Math.round(p.cx), cy: Math.round(p.cy), ev: this.evq }); this.evq = []; }
+  },
+};
+
+// ---- Mouse, touch and keyboard ----
+const Input = {
+  id: null, sx: 0, sy: 0, x: 0, y: 0, mx: 0, my: 0, touch: false, keys: new Set(), kT: 0, kd: null, kg: 0,
+  reset() { this.id = null; this.keys.clear(); this.kd = null; this.kT = 0; const p = game.w && game.w.players[game.me]; if (p && !p.ai) { p.ch = false; p.pw = 0; } },
+  init() {
+    const cv = $('cv');
+    cv.addEventListener('pointerdown', e => { Snd.init(); this.touch = e.pointerType === 'touch'; this.mx = e.clientX; this.my = e.clientY; if (e.button === 2) { game.act('s'); return; } if (e.button !== 0 || this.id !== null || game.phase !== 'play') return; this.id = e.pointerId; this.sx = this.x = e.clientX; this.sy = this.y = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } });
+    addEventListener('pointermove', e => { if (e.pointerType !== 'touch') { this.mx = e.clientX; this.my = e.clientY; } if (e.pointerId === this.id) { this.x = e.clientX; this.y = e.clientY; } });
+    const up = e => { if (e.pointerId !== this.id || (e.type === 'pointerup' && e.pointerType === 'mouse' && e.button !== 0)) return; const v = this.vec(); this.id = null; const p = game.w.players[game.me]; if (e.type === 'pointercancel') { p.ch = false; return; } game.release(v[0], v[1], v[2]); };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up); cv.addEventListener('contextmenu', e => e.preventDefault());
+    addEventListener('keydown', e => {
+      if (e.target.matches('input:not([type=range])')) return; const k = e.code;
+      if (k === 'Escape' || k === 'KeyP') { if (game.phase === 'menu') { if (game.role) game.toMenu(); else UI.closeDialog(); } else if (game.phase === 'over' || game.phase === 'pick') return; else if ($('dlg').hidden) game.pause(); else game.resume(); return; }
+      if (game.phase === 'pick' && UI.pickCb && /^(Digit|Numpad)[1-7]$/.test(k)) { UI.pickCb(+k.slice(-1) - 1); return; }
+      if (game.phase !== 'play' || !$('dlg').hidden) return; if (/^(Arrow|Space|Tab)/.test(k)) e.preventDefault(); if (e.repeat) return; Snd.init();
+      if (k === 'Space' || k.startsWith('Shift')) game.act('s'); else if (k === 'KeyQ' || k === 'Digit1') game.act('a', 0); else if (k === 'KeyE' || k === 'Digit2') game.act('a', 1); else if (k === 'KeyR' || k === 'Digit3') game.act('a', 2); else if (this.dir(k)) this.keys.add(k);
+    });
+    addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.reset());
+  },
+  dir(k) { return { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] }[k]; },
+  vec() { const f = Store.d.set.aim === 'pull' ? -1 : 1, dx = (this.x - this.sx) * f, dy = (this.y - this.sy) * f, l = hyp(dx, dy), max = clamp(Math.min(innerWidth, innerHeight) * .24, 90, 190); if (l < 6) return [0, -1, 0]; return [dx / l, dy / l, clamp(l / max, 0, 1)]; },
+  poll(d) {
+    const p = game.w.players[game.me], r = game.r; if (p.dead) { p.ch = false; return; } let on = false;
+    if (this.id !== null) { const v = this.vec(); if (v[2] > .06) { [p.ax, p.ay, p.pw] = v; on = true; } else p.pw = 0; }
+    else {
+      let x = 0, y = 0; for (const k of this.keys) { const q = this.dir(k); x += q[0]; y += q[1]; }
+      if (x || y) { const n = norm(x, y); if (this.kd && x && !y && this.kd[1] && this.kg < .07 || this.kd && y && !x && this.kd[0] && this.kg < .07) this.kg += d; else { this.kd = n; this.kg = 0; } this.kT += d; p.ax = this.kd[0]; p.ay = this.kd[1]; p.pw = Math.min(1, .3 + this.kT * 1.9); on = true; }
+      else if (this.kd) { const q = this.kd; this.kd = null; this.kT = 0; this.kg = 0; game.release(q[0], q[1], p.pw); }
+    }
+    p.ch = on;
+    if (on) { p.cx = p.x + p.ax * 340; p.cy = p.y + p.ay * 340; }
+    else if (this.touch) { const e = game.w.nearest(p.team, p.x, p.y, 900); if (e) { p.cx = e.x; p.cy = e.y; } else { const [a, b] = norm(p.vx, p.vy); p.cx = p.x + a * 300; p.cy = p.y + b * 300; } }
+    else if (r.view) { p.cx = r.view.x + this.mx / r.cam.z; p.cy = r.view.y + this.my / r.cam.z; }
+  },
+};
+game.boot();
