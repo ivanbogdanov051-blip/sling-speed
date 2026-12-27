@@ -442,11 +442,11 @@ const ABIL = {
     cast(w, p, ax, ay, m) { const d = w.clearRay(p, ax, ay, 150); w.zone({ k: 'jelly', x: p.x + ax * d, y: p.y + ay * d, r: 66, life: 9, src: p, dmg: m('sour') ? 34 : 9, split: m('split'), blue: m('sour') ? 1 : 0 }); p.jelT = .35; },
   },
   slots: {
-    n: 'Slot Machine', r: 3, cd: 9, d: 'Spin three reels and unleash whatever they land on. Two of a kind hit harder. Three is a jackpot.', mods: ['echo', 'reap'],
-    ev: { reel: ['Fourth Reel', 3, 'The machine has one more reel.'], house: ['House Money', 3, 'Every spin also pays out a power-up.'] },
+    n: 'Random Rumble', r: 3, cd: 9, d: 'Three random powers go off at once. Two of the same hit harder. Three of the same hit hardest and drop power-ups.', mods: ['echo', 'reap'],
+    ev: { reel: ['Extra Random', 3, 'One more random power every time.'], house: ['Random Gift', 3, 'Always drops a random power-up too.'] },
     cast(w, p, ax, ay, m) {
       const L = ['blast', 'missile', 'gold', 'frost', 'heal', 'meteor'], n = m('reel') ? 4 : 3, l = Array.from({ length: n }, () => randi(0, 5)); w.zone({ k: 'slots', x: p.x, y: p.y, r: n, life: 1.7, src: p, follow: 1, n: l.reduce((a, v) => a * 6 + v, 0) });
-      w.after(.8, () => { if (p.dead) return; for (const i of new Set(l)) { const c = l.filter(v => v === i).length; EFFECTS[L[i]].f(w, p, p.x, p.y, ax, ay, [0, .9, 1.7, 3, 4][c], c > 1); if (c > 2) { w.fx('text', p.x, p.y - 80, 'Jackpot', '#ffd166'); w.dropPick(p.x - 40, p.y - 40); w.dropPick(p.x + 40, p.y - 40); } } if (m('house')) w.dropPick(p.x, p.y - 50); });
+      w.after(.8, () => { if (p.dead) return; for (const i of new Set(l)) { const c = l.filter(v => v === i).length; EFFECTS[L[i]].f(w, p, p.x, p.y, ax, ay, [0, .9, 1.7, 3, 4][c], c > 1); if (c > 2) { w.fx('text', p.x, p.y - 80, 'Triple!', '#ffd166'); w.dropPick(p.x - 40, p.y - 40); w.dropPick(p.x + 40, p.y - 40); } } if (m('house')) w.dropPick(p.x, p.y - 50); });
     },
   },
   cannon: {

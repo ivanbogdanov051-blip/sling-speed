@@ -12,7 +12,7 @@ class Bot {
     if (down) return { x: down.x, y: down.y, vx: 0, vy: 0, soft: 1 };
     if (p.hp < p.maxhp * .4) { const h = w.picks.find(k => k.k === 'heart' && hyp(k.x - p.x, k.y - p.y) < 900); if (h) return { x: h.x, y: h.y, vx: 0, vy: 0, soft: 1 }; }
     let e = w.nearest(p.team, p.x, p.y, 1500);
-    if (w.mode === 'duel') { const o = w.players.find(q => q.team !== p.team && !q.dead); if (o && (!e || hyp(e.x - p.x, e.y - p.y) > 210)) e = o; }
+    if (w.mode === 'duel') { let o = null, od = 1e9; for (const q of w.players) { const d = hyp(q.x - p.x, q.y - p.y); if (q.team !== p.team && !q.dead && d < od) { o = q; od = d; } } if (o && (!e || hyp(e.x - p.x, e.y - p.y) > 210)) e = o; }
     if (e) return e;
     const k = w.picks[0]; if (k) return { x: k.x, y: k.y, vx: 0, vy: 0, soft: 1 };
     const f = w.players.find(q => q !== p && !q.dead);
@@ -54,7 +54,7 @@ class Bot {
     const p = this.p;
     if (p.dead) { p.ch = false; this.plan = null; return; }
     this.cd -= d; this.abT -= d;
-    const g = this.goal(w), hum = w.players.find(q => q !== p);
+    const g = this.goal(w), hum = w.players.find(q => q !== p && !q.ai) || w.players.find(q => q !== p);
     p.cx = g.x; p.cy = g.y;
     // In a co-op race the bot never gets left behind
     if (w.mode === 'rush' && hum && !hum.dead && Math.abs(hum.x - p.x) > 1500) { w.fx('tele', p.x, p.y, '#ffffff'); p.x = hum.x; p.y = hum.y; p.vx = hum.vx * .5; p.vy = -500; p.inv = 1; w.fx('tele', p.x, p.y, '#ffffff'); this.plan = null; p.ch = false; }

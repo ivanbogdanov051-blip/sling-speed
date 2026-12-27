@@ -159,10 +159,32 @@ COURSES.forEach((c, i) => { const w = mk('course' + i, 'rush'), p = w.players[0]
 { const w = mk('glacier', 'survival', 2, { solo: false, lv: 2 }); let worst = 0; const s = performance.now(); let next = 20;
   for (let i = 0; i < 300 * 90; i++) { const a = performance.now(); w.clock += DT; for (const p of w.players) { p.hp = Math.max(p.hp, 50); p.ai.think(w, DT); } w.step(DT); w.fxq.length = 0; w.tileq.length = 0; worst = Math.max(worst, performance.now() - a); if (w.clock > next) { next += 20; for (const p of w.players) giveUpgrade(w, p, pick(makeOffers(p, w.map.feat, 5))); } if (i % 90 === 0) check(w); }
   console.log('5 min co-op stress: avg', ((performance.now() - s) / 27000).toFixed(2), 'ms/step, worst', worst.toFixed(1), 'ms, enemies', w.enemies.length, 'kills', w.players.map(p => p.kills).join('+'), 'bosses', w.waveBoss); 
-  const m = Net.pack(w, 5); console.log('snapshot bytes', JSON.stringify(m).length);
+  const m = Net.pack(w, [0, 5]); console.log('snapshot bytes', JSON.stringify(m).length);
   const g = new World(getMap('glacier'), { mode: 'survival', remote: true }); for (let i = 0; i < 2; i++) g.addPlayer(makePlayer(i)); const game = { hist: [], lastAct: 0 }; Net.unpack(g, JSON.parse(JSON.stringify(m)), 1, game); g.step(DT); g.stepPlayer(g.players[1], DT, DT); Net.coast(g, DT, 1); assert.strictEqual(g.enemies.length, Math.min(48, w.enemies.length)); console.log('guest unpack ok'); }
 // A guest that thinks it is under a platform while it really stands on it must end up on top
 { const mkw = o => { const w = new World(getMap('temple'), { mode: 'survival', ...o }); for (let i = 0; i < 2; i++) w.addPlayer(makePlayer(i)); for (let x = 5; x < 25; x++) for (let y = 5; y < 20; y++) w.setT(x, y, y === 12 || y === 19 ? SOLID : E); return w; };
   const w = mkw({}), g = mkw({ remote: true }), a = w.players[1], b = g.players[1], game = { hist: [], lastAct: 0, stuck: 0 }; a.x = b.x = 14 * T; a.y = 12 * T - a.s - .01; a.ground = true; b.y = 13 * T + b.s + 2; let i = 0;
-  for (; i < 200 && hyp(a.x - b.x, a.y - b.y) > 6; i++) { game.hist.push({ n: i, x: b.x, y: b.y, vx: b.vx, vy: b.vy }); Net.unpack(g, JSON.parse(JSON.stringify(Net.pack(w, i))), 1, game); g.stepPlayer(b, DT, DT); if (b.y > 13 * T + 60) { b.y = 13 * T + b.s + 2; b.vy = 0; } }
+  for (; i < 200 && hyp(a.x - b.x, a.y - b.y) > 6; i++) { game.hist.push({ n: i, x: b.x, y: b.y, vx: b.vx, vy: b.vy }); Net.unpack(g, JSON.parse(JSON.stringify(Net.pack(w, [0, i]))), 1, game); g.stepPlayer(b, DT, DT); if (b.y > 13 * T + 60) { b.y = 13 * T + b.s + 2; b.vy = 0; } }
   assert(i < 60, 'guest stays under the platform'); console.log('guest is put back on the platform after', i, 'snapshots'); }
+
+// ---- up to six players ----
+assert.strictEqual(MAXP, 6);
+for (const [mode, ids] of [['survival', ARENAS.map(a => a[0])], ['duel', ARENAS.map(a => a[0])], ['rush', COURSES.map((_, i) => 'course' + i)]]) for (const id of ids) {
+  const w = mk(id, mode, 6), at = `${id} ${mode}`; w.players.forEach((p, i) => { assert(!w.hits(p.x, p.y, p.s), at + ': player ' + i + ' starts in a wall'); for (const q of w.players) assert(p === q || hyp(p.x - q.x, p.y - q.y) > 40, at + ': two players start in one place'); });
+  w.spawnOff = true; w.pending = []; for (const p of w.players) p.ai = null; run(w, 2.5); w.players.forEach((p, i) => { if (p.dead || p.hp < 60) console.log('  hard start for player', i, 'on', at, Math.round(p.hp)); });
+}
+// A knockout counts for the last one who hit; with two players always for the other one
+{ const w = mk('peak', 'duel', 4), [a, b, c, d] = w.players; for (const p of w.players) p.inv = 0; w.hurtP(a, 20, b, {}); a.inv = 0; w.hurtP(a, 20, c, {}); a.inv = 0; w.hurtP(a, 999, null, {}); assert.deepStrictEqual([...w.players.map(p => p.kos)], [0, 0, 1, 0]); w.hurtP(d, 999, null, {}); assert.deepStrictEqual([...w.players.map(p => p.kos)], [0, 0, 1, 0]);
+  const v = mk('peak', 'duel', 2); v.players[0].inv = 0; v.hurtP(v.players[0], 999, null, {}); assert.strictEqual(v.players[1].kos, 1); }
+// Everybody hears the same snapshots, sees the same match; somebody who joins late catches up with one full snapshot
+for (const mode of ['survival', 'duel']) {
+  const w = mk('glacier', mode, 5, { lv: 2 }), room = () => new World(getMap('glacier'), { mode, remote: true }), mate = (g, i) => g.addPlayer(makePlayer(i, { team: mode === 'duel' ? i : 0 })), guest = (me, n) => { const g = room(); for (let i = 0; i < n; i++) mate(g, i); return { g, me, game: { hist: [], lastAct: 0, stuck: 0 } }; };
+  const l = [guest(1, 5), guest(4, 5)]; let most = 0, sum = 0, n = 0, next = 6; Net.sent = []; const s = performance.now();
+  run(w, 100, t => {
+    for (const p of w.players) p.hp = Math.max(p.hp, 30); if (t > next) { next += 6; for (const p of w.players) giveUpgrade(w, p, pick(makeOffers(p, w.map.feat, 5))); }
+    if (w.players.length === 5 && t > 50) { const p = makePlayer(5, { team: mode === 'duel' ? 5 : 0 }); p.ai = new Bot(p, 2); w.addPlayer(p); for (const q of l) mate(q.g, 5); l.push(guest(5, 6)); Net.sent = []; }
+    if (++n % 5) return; const m = JSON.stringify(Net.pack(w, w.players.map(() => 0))); most = Math.max(most, m.length); sum += m.length;
+    for (const q of l) { Net.unpack(q.g, JSON.parse(m), q.me, q.game); for (const k of ['hp', 'maxhp', 'kos', 'score', 'dead', 'shN', 'kills']) w.players.forEach((p, i) => { if (Math.abs(num(p[k]) - num(q.g.players[i][k])) > .01) throw Error(mode + ' player ' + i + ' ' + k + ' ' + p[k] + ' ' + q.g.players[i][k]); }); }
+  });
+  console.log(`six players, ${mode}: ${((performance.now() - s) / 9000).toFixed(2)} ms a step with bots and two to three guests, snapshots ${Math.round(sum / (n / 5))} characters on average, ${most} at most, enemies ${w.enemies.length}, knockouts ${w.players.map(p => p.kos).join('-')}`);
+}

@@ -13,6 +13,8 @@ A 2D sling platformer in plain JavaScript (classic scripts, no framework, no bun
 - All game code is shared. Only `js/site.js` and `js/arena.js` may differ. Both define `Plat` and add `find()` to `Net`. Anything that depends on the place goes there, never into `if (arena)` checks elsewhere.
 - No simplified graphics or missing modes for Arena.
 - Not allowed in Arena's package: network requests, workers, links, CDN, manifest, eval. `tests/arena.test.js` checks this.
+- Up to 6 players (`MAXP` in `js/net.js`). A match starts with two, others join while it runs and take a bot's place or a new one. The host sends every guest the same snapshot, holding only what has changed; a guest that misses one asks for `sync`. If the host leaves, the others are matched again and start over.
+- In Arena IU may name another host. The match stays with the player who started it.
 - Names that other players see are chosen from a list in Arena, not typed.
 - When the message format changes, raise `NET_V` in `js/net.js`.
 - When the format of saved progress changes, raise `v` in `js/arena.js` and keep reading the old one.
@@ -28,7 +30,7 @@ A bare `git push` skips the checks and can leave an old `arena/` on GitHub. Page
 
 ## Tests
 
-- `npm test` runs everything. `node tests/arena.test.js files launch progress parity online` runs the named parts.
+- `npm test` runs everything. `node tests/arena.test.js files launch progress parity online six` runs the named parts.
 - `tests/sim.test.js` runs the rules, all upgrades, enemies, courses and bots without a browser.
 - `tests/iu-mock.js` is a local imitation of IU, not the real service.
 - `SLING_ORIGINAL=<folder>` compares Arena with another copy of the site, for example an older commit. Paired pictures go to `tests/shots/`.

@@ -28,7 +28,7 @@ let NID = 1;
 
 function makePlayer(i, o = {}) {
   return {
-    isP: true, i, id: 'p' + i, name: o.name || 'Player', skin: o.skin || 0, team: o.team ?? 0, bot: null,
+    isP: true, i, id: 'p' + i, name: o.name || 'Player', skin: o.skin || 0, team: o.team ?? 0,
     x: 0, y: 0, vx: 0, vy: 0, s: 20, hp: 100, maxhp: 100, bar: 0, m: 1, dead: false, down: false, respT: 0, rev: 0,
     slings: 2, maxSlings: 2, ground: false, wallT: 0, inv: 1, iceG: false, liq: 0, porT: 0, padT: 0, dropT: 0,
     ch: false, ax: 0, ay: -1, pw: 0, chT: 0, over: 0, focus: 1, ts: 1, cx: 0, cy: 0,
@@ -36,7 +36,7 @@ function makePlayer(i, o = {}) {
     nextOver: false, wallN: 0, stompN: 0, lastWall: -9, volt: 0, souls: 0, phoenix: 0, relit: 0, slingN: 0, turnT: 0, angelT: 0, skimT: 0, cornT: 0,
     spinT: 0, rockT: 0, bumpT: 0, ropeT: 0, rx: 0, ry: 0, rl: 0, cannT: 0, cvx: 0, cvy: 0, digT: 0, smokeT: 0, dblT: 0, pwr: 1, pwrT: 0, jelT: 0, lockT: 0, lockE: null, reactT: 0, heldT: 0, safeT: 0, bones: 0, fizz: 0, same: 0, lastA: [0, 0], skew: null, picksN: 0,
     st: { frz: 0, burn: 0, acid: 0, slow: 0, bub: 0, flo: 0, stun: 0, gold: 0 }, up: {}, upList: [], upVer: 0, abil: [], react: {}, hist: [], histT: 0,
-    score: 0, kos: 0, kills: 0, combo: 0, comboT: 0, deaths: 0, tick: 6, dealt: 0, bestV: 0, wasSonic: false, lastBy: null,
+    score: 0, kos: 0, kills: 0, combo: 0, comboT: 0, deaths: 0, tick: 6, dealt: 0, bestV: 0, wasSonic: false, lastBy: null, lastT: 0, cpu: !!o.cpu,
   };
 }
 
@@ -64,10 +64,16 @@ class World {
   solidPt(px, py) { return px < 0 || px > this.pw || isSolid(this.at(px, py)); }
 
   addPlayer(p) {
-    const s = this.map.spawns[this.mode === 'duel' ? p.i % this.map.spawns.length : 0] || // partners start side by side
-      { x: 200, y: 200 };
-    p.x = s.x; p.y = s.y; if (this.mode !== 'duel' && p.i) p.x += this.hits(s.x + 50, s.y, p.s) ? -50 : 50; this.players.push(p); this.recalc(p); p.hp = p.maxhp;
+    const s = this.map.spawns[this.mode === 'duel' ? p.i % this.map.spawns.length : 0] || { x: 200, y: 200 }; // partners start side by side
+    [p.x, p.y] = this.freeSpot(p, s); this.players.push(p); this.recalc(p); p.hp = p.maxhp;
     return p;
+  }
+  // The closest place next to s where nobody stands yet, with safe ground below
+  freeSpot(p, s) {
+    const open = ([x, y]) => x > 40 && x < this.pw - 40 && !this.hits(x, y, p.s) && !this.players.some(q => q !== p && !q.dead && hyp(q.x - x, q.y - y) < 44);
+    const ground = ([x, y0]) => { for (let y = y0; y < y0 + 5 * T; y += T / 2) { const t = this.at(x, y); if (isLiquid(t) || isSpike(t)) return false; if (isSolid(t) || t === PLAT) return !this.map.saws.some(q => segDist(x, y0, q.x, q.y, q.x2, q.y2) < q.r + p.s + 10); } return false; };
+    const at = [[0, 0]]; for (let k = 1; k <= 14; k++) at.push([k * 50, 0], [-k * 50, 0]); for (let k = 0; k <= 10; k++) for (const h of [-1, 1, -3, 3]) at.push([k * 50, h * T], [-k * 50, h * T]);
+    const l = at.map(([x, y]) => [s.x + x, s.y + y]).filter(open); return l.find(ground) || l[0] || [s.x, s.y];
   }
   recalc(p) {
     const u = p.up;
@@ -217,7 +223,7 @@ class World {
     if (p.bar > 0) { const a = Math.min(p.bar, amt); p.bar -= a; amt -= a; }
     if (amt >= p.hp && !o.dot && p.up.autoaegis && p.angelT <= 0) { p.angelT = 25; p.shT = 1; p.shAge = 9; this.fx('shield', p.x, p.y); return this.block(p, nx, ny, o); }
     p.hp -= amt;
-    if (src && src.isP) { p.lastBy = src; src.dealt += amt; }
+    if (src && src.isP) { p.lastBy = src; p.lastT = this.t; src.dealt += amt; }
     if (o.dot) { if (chance(.12)) this.fx('burnp', p.x, p.y); }
     else {
       p.inv = o.inv ?? .65; p.combo = 0;
@@ -252,7 +258,8 @@ class World {
     this.fx('pdie', p.x, p.y, p.i, p.skin);
     if (this.mode === 'duel') {
       p.respT = 2.2;
-      const k = this.players.find(q => q !== p && q.team !== p.team);
+      // The point goes to whoever hit you last. With only two players it is always the other one
+      const l = this.players.filter(q => q !== p && q.team !== p.team), k = l.length < 2 ? l[0] : l.includes(p.lastBy) && this.t - p.lastT < 6 ? p.lastBy : null; p.lastBy = null;
       if (k) { k.kos++; this.cut += 5; this.trig(k, 'kill', p.x, p.y, 0, -1); }
     } else if (this.mode === 'rush') p.respT = 1.3;
     else { p.down = true; p.respT = 20; if (this.players.every(q => q.dead)) this.over = true; }
@@ -452,7 +459,7 @@ class World {
       p.respT -= d0;
       if (this.remote) return;
       if (this.mode === 'duel' && p.respT <= 0) {
-        const o = this.players.find(q => q !== p), s = this.map.spawns.slice().sort((a, b) => (o ? hyp(b.x - o.x, b.y - o.y) - hyp(a.x - o.x, a.y - o.y) : 0))[0]; this.respawn(p, s.x, s.y);
+        const o = this.players.filter(q => q !== p), far = s => Math.min(...o.map(q => hyp(s.x - q.x, s.y - q.y))), s = this.map.spawns.slice().sort((a, b) => far(b) - far(a))[0]; this.respawn(p, ...this.freeSpot(p, s));
       } else if (this.mode === 'rush' && p.respT <= 0) { const c = this.check || this.map.spawns[0]; this.respawn(p, c.x, c.y - 30); }
       else if (p.down) {
         // A teammate standing close revives you; otherwise you come back by yourself after 20 s
@@ -1220,7 +1227,7 @@ class World {
   }
   // Decides what spawns and when
   director(d) {
-    const live = this.players.filter(p => !p.dead), m = this.clock / 60, coop = this.players.length > 1 && this.mode === 'survival' ? 1.4 : 1;
+    const live = this.players.filter(p => !p.dead), m = this.clock / 60, coop = this.mode === 'survival' ? [1, 1, 1.4, 1.7, 2, 2.25, 2.5][this.players.length] : 1;
     if ((this.pickT -= d) <= 0) {
       this.pickT = this.mode === 'duel' ? 7 : 9;
       const s = this.map.pups.filter(q => !this.picks.some(k => hyp(k.x - q.x, k.y - q.y) < 60));
@@ -1238,7 +1245,7 @@ class World {
       if (f) { this.waveBoss++; const k = BOSSES[(this.waveBoss - 1) % BOSSES.length], b = this.addEnemy(k, f[0], f[1] - 200); while (this.hits(b.x, b.y, b.s) && b.y > 150) b.y -= 40; b.hp = b.maxhp *= coop * (1 + .5 * ((this.waveBoss - 1) >> 1)); this.fx('boss', b.x, b.y, ENEMY[k].name); }
     }
     if ((this.spawnT -= d) > 0) return;
-    const cap = this.mode === 'duel' ? 4 : Math.min(6 + m * 2.6, 30) * coop * (boss ? .5 : 1) * [.75, 1, 1.25][this.diff];
+    const cap = this.mode === 'duel' ? 4 : Math.min(Math.min(6 + m * 2.6, 30) * coop * (boss ? .5 : 1) * [.75, 1, 1.25][this.diff], 52);
     this.spawnT = this.mode === 'duel' ? 6 : Math.max(.75, 3.4 - m * .26) / coop * [1.25, 1, .8][this.diff];
     if (foes.length >= cap) return;
     const cold = THEMES[this.map.theme].snow, t = this.mode === 'duel' ? 1.6 : m, w = SPAWN.filter(q => t >= q[1] && !(q[3] && foes.filter(e => e.type === q[0]).length >= q[3]) && (q[0] !== 'thief' || this.picks.length)).map(q => [q[0], q[2]]);

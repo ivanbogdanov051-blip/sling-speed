@@ -1,7 +1,7 @@
 'use strict';
-// Online play. How two players find and reach each other is in site.js or arena.js. The host runs the whole simulation and streams snapshots.
-// The guest predicts its own square locally so slinging feels instant, then blends in corrections.
-const NET_V = 4; // raise the number whenever the message format changes
+// Online play for 2 to 6. How players find and reach each other is in site.js or arena.js. The host runs the whole simulation and
+// streams the same snapshot to every guest. A guest predicts its own square locally so slinging feels instant, then blends in corrections.
+const MAXP = 6, NET_V = 5; // raise the number whenever the message format changes
 const PF = ['x', 'y', 'vx', 'vy', 's', 'hp', 'maxhp', 'bar', 'slings', 'maxSlings', 'shT', 'shCd', 'shMax', 'shN', 'shCap', 'inv', 'dashT', 'giantT', 'ghostT', 'flyT', 'overT', 'freeT', 'focus', 'ch', 'ax', 'ay', 'pw', 'over', 'ground', 'dead', 'down', 'rev', 'respT', 'score', 'kos', 'kills', 'deaths', 'combo', 'comboT', 'souls', 'volt', 'phoenix', 'nextOver', 'megaT', 'slamT', 'liq', 'wallN', 'bestV', 'spinT', 'rockT', 'bumpT', 'bones', 'ropeT', 'rx', 'ry', 'rl', 'cannT', 'cvx', 'cvy', 'digT', 'smokeT', 'dblT'];
 const BOOLS = new Set(['ch', 'ground', 'dead', 'down', 'nextOver']);
 const PREDICTED = new Set(['x', 'y', 'vx', 'vy', 'ch', 'ax', 'ay', 'pw', 'over', 'focus', 'ground', 'liq']);
@@ -9,19 +9,27 @@ const AFTER_ACK = new Set(['slings', 'ropeT', 'cannT', 'spinT', 'rockT', 'bumpT'
 const ETYPES = Object.keys(ENEMY), STK = ['frz', 'burn', 'acid', 'slow', 'bub', 'flo', 'stun', 'gold'];
 const ZF = ['id', 'k', 'x', 'y', 'r', 'life', 'max', 'a', 'x2', 'y2', 'team', 'n', 'blue', 'vx', 'vy', 'follow', 'burn', 'age'];
 const JF = ['id', 'k', 'x', 'y', 'vx', 'vy', 'r', 'team', 'age'];
+const ROW = PF.length + STK.length;
 const num = v => typeof v === 'number' ? r2(v) : v === true ? 1 : v === false || v == null ? 0 : v;
 
 const Net = {
-  peer: null, conn: null, role: null, on: null, run: null,
-  send(m) { if (this.conn && this.conn.open) this.conn.send(m); },
-  busy() { return this.conn && Plat.busy(this.conn); },
-  close() { const p = this.peer; this.run = null; this.conn = null; this.peer = null; this.role = null; this.on = null; if (p) p.destroy(); },
+  // links: everyone this browser is connected to. A guest only ever talks to the host. sent, q: what the last snapshot said and its number
+  peer: null, links: new Map(), host: null, role: null, on: null, run: null, sent: [], q: 0,
+  // to: one player, otherwise the host sends to all of its guests
+  send(m, to = this.role === 'guest' ? this.host : undefined) {
+    const l = to === undefined ? [...this.links.values()] : [this.links.get(to)]; if (this.cast && l.length > 1) this.cast(m); else for (const c of l) if (c && c.open) c.send(m);
+  },
+  // One slow connection must not hold up the others: it notices the gap and asks for a full copy
+  busy() { const l = [...this.links.values()].filter(c => c.open); return l.length > 0 && l.every(c => Plat.busy(c)); },
+  close() { const p = this.peer; this.run = null; this.links = new Map(); this.host = null; this.peer = null; this.role = null; this.on = null; if (p) p.destroy(); },
 
   // ---- host side ----
-  pack(w, ack) {
+  // acks: the last input handled of each player. Of the players only what has changed since the last snapshot is sent
+  pack(w, acks) {
+    const row = (p, i) => { const v = PF.map(f => num(p[f])).concat(STK.map(k => r1(Math.max(0, p.st[k])))), was = this.sent[i], o = []; v.forEach((x, j) => { if (!was || was[j] !== x) o.push(j, x); }); this.sent[i] = v; return o; };
     const m = {
-      k: 's', ack, t: r2(w.t), tt: r2(w.tt), c: r2(w.clock), st: r2(Math.max(0, w.stopT)),
-      p: w.players.map(p => [PF.map(f => num(p[f])), STK.map(k => r1(Math.max(0, p.st[k]))), p.abil.map(a => [a.id, r1(a.cd), a.n]), r1(p.cx), r1(p.cy)]),
+      full: this.sent.length ? 0 : 1, k: 's', ack: acks, q: ++this.q, t: r2(w.t), tt: r2(w.tt), c: r2(w.clock), st: r2(Math.max(0, w.stopT)),
+      p: w.players.map((p, i) => [row(p, i), p.abil.map(a => [a.id, r1(a.cd), a.n]), r1(p.cx), r1(p.cy)]),
       e: w.enemies.slice(0, 48).map(e => [e.id, ETYPES.indexOf(e.type), Math.round(e.x), Math.round(e.y), Math.round(e.vx), Math.round(e.vy), Math.round(e.hp), Math.round(e.maxhp), e.face, r2(e.tele), r1(e.pile), r1(e.spawnT), STK.reduce((b, k, i) => b | (e.st[k] > 0 ? 1 << i : 0), 0), e.team, (e.flash > 0 ? 1 : 0) | (e.mark ? 2 : 0) | (e.pin ? 4 : 0), Math.round(e.s)]),
       j: w.projs.slice(0, 70).map(j => JF.map(f => num(j[f]))),
       z: w.zones.filter(z => z.k !== 'gad' || z.r > 0 || z.burn > 0 || z.blue & GAD.TETHER).slice(0, 40).map(z => ZF.map(f => num(z[f])).concat(z.src ? z.src.i : -1)),
@@ -31,27 +39,27 @@ const Net = {
     };
     return m;
   },
-  // Everything that has changed on the map so far, for a guest that comes back in the middle of a match
+  // Everything that has changed on the map so far, for a guest that joins or comes back in the middle of a match
   allTiles(w, id) { const was = getMap(id).tiles, l = []; w.tiles.forEach((t, i) => { if (t !== was[i]) l.push([i, t]); }); w.crumbs.forEach((c, i) => { if (c.st === 0) l.push([i, -1]); }); return l; },
   // ---- guest side ----
   unpack(w, m, me, game) {
     w.t = m.t; w.clock = m.c; w.stopT = m.st;
     if (Math.abs(w.tt - m.tt) > .25) w.tt = m.tt; else w.tt = lerp(w.tt, m.tt, .1);
     m.p.forEach((a, i) => {
-      const p = w.players[i]; if (!p) return;
-      const own = i === me, acked = m.ack >= game.lastAct, wasDead = p.dead, o = { x: p.x, y: p.y };
-      const srv = {}; PF.forEach((f, j) => { srv[f] = BOOLS.has(f) ? !!a[0][j] : a[0][j]; });
+      const p = w.players[i]; if (!p) return; const now = p.net || (p.net = Array(ROW).fill(0)); for (let j = 0; j < a[0].length; j += 2) now[a[0][j]] = a[0][j + 1];
+      const own = i === me, ack = m.ack[me] | 0, acked = ack >= game.lastAct, wasDead = p.dead, o = { x: p.x, y: p.y };
+      const srv = {}; PF.forEach((f, j) => { srv[f] = BOOLS.has(f) ? !!now[j] : now[j]; });
       for (const f of PF) {
         if (own && !wasDead && !srv.dead && (PREDICTED.has(f) || (AFTER_ACK.has(f) && !acked))) continue;
         if (!own && (f === 'x' || f === 'y')) { p['t' + f] = srv[f]; if (hyp(srv.x - p.x, srv.y - p.y) > 260) p[f] = srv[f]; continue; }
         p[f] = srv[f];
       }
-      STK.forEach((k, j) => { p.st[k] = a[1][j]; });
-      p.abil = a[2].filter(q => ABIL[q[0]]).map(q => ({ id: q[0], cd: q[1], n: q[2] }));
-      if (!own) { p.cx = a[3]; p.cy = a[4]; return; }
+      STK.forEach((k, j) => { p.st[k] = now[PF.length + j]; });
+      p.abil = a[1].filter(q => ABIL[q[0]]).map(q => ({ id: q[0], cd: q[1], n: q[2] }));
+      if (!own) { p.cx = a[2]; p.cy = a[3]; return; }
       if (wasDead || srv.dead) { game.hist.length = 0; return; }
       // Reconcile: compare with where we predicted we would be at the acknowledged input
-      const h = game.hist, k = h.findIndex(q => q.n === m.ack); if (k < 0) return;
+      const h = game.hist, k = h.findIndex(q => q.n === ack); if (k < 0) return;
       const ex = srv.x - h[k].x, ey = srv.y - h[k].y, evx = srv.vx - h[k].vx, evy = srv.vy - h[k].vy, far = hyp(ex, ey) > 190;
       let g = far ? 1 : hyp(ex, ey) < 3 ? 0 : .22; const gv = far || hyp(evx, evy) > 240 ? 1 : .12;
       // A wall in between, for example you are under a platform and really stand on it: after a few tries jump to the right place
