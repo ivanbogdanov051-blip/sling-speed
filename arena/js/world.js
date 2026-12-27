@@ -657,7 +657,7 @@ class World {
     // Pads and portals (also predicted by an online guest)
     if (p.padT <= 0) for (const q of this.map.pads) if (Math.abs(p.x - q.x) < p.s + 20 && Math.abs(p.y - q.y) < p.s + 22) { this.usePad(p, q, q.dir); break; }
     if (p.porT <= 0) for (const q of this.map.portals) { if (hyp(p.x - q.x, p.y - q.y) < p.s + 26) { this.warp(p, q.x2, q.y2, q.c); break; } if (hyp(p.x - q.x2, p.y - q.y2) < p.s + 26) { this.warp(p, q.x, q.y, q.c); break; } }
-    if (this.remote) return;
+    if (this.remote) { if (p.y > this.ph + 60) { p.y = this.ph + 60; p.vy = Math.min(p.vy, 0); } return; } // the host throws you back up
     // Hazards
     if (p.y > this.ph + 60) { p.y = this.ph + 50; p.vx = p.vx * .3 + (p.x < this.pw / 2 ? 160 : -160); p.vy = -2050; p.slings = p.maxSlings; if (p.shT > 0) this.block(p, 0, -1.6); else { p.inv = 0; this.hurtP(p, 18, null, { nx: 0, ny: -3.2, trap: 1 }); } if (this.mode === 'rush' && !p.dead) { const c = this.check || this.map.spawns[0]; p.x = c.x; p.y = c.y - 30; p.vx = p.vy = 0; this.fx('tele', p.x, p.y, '#ffffff'); } }
     if (p.liq === LAVA) {

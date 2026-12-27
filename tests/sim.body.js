@@ -167,6 +167,11 @@ COURSES.forEach((c, i) => { const w = mk('course' + i, 'rush'), p = w.players[0]
   for (; i < 200 && hyp(a.x - b.x, a.y - b.y) > 6; i++) { game.hist.push({ n: i, x: b.x, y: b.y, vx: b.vx, vy: b.vy }); Net.unpack(g, JSON.parse(JSON.stringify(Net.pack(w, [0, i]))), 1, game); g.stepPlayer(b, DT, DT); if (b.y > 13 * T + 60) { b.y = 13 * T + b.s + 2; b.vy = 0; } }
   assert(i < 60, 'guest stays under the platform'); console.log('guest is put back on the platform after', i, 'snapshots'); }
 
+// A guest whose connection is so slow that every answer is older than its memory must not drift away, or fall out of the world for ever
+{ Net.sent = []; const mkw = o => { const w = new World(getMap('temple'), { mode: 'survival', ...o }); for (let i = 0; i < 2; i++) w.addPlayer(makePlayer(i)); return w; }, w = mkw({}), g = mkw({ remote: true }), a = w.players[1], b = g.players[1], game = { hist: [], lastAct: 0, stuck: 0 }; let seq = 1000, far = 0, low = 0;
+  b.x = a.x + 900; b.y = g.ph + 40; b.vy = 900; for (let i = 0; i < 300; i++) { g.stepPlayer(b, DT, DT); low = Math.max(low, b.y); game.hist.push({ n: ++seq, x: b.x, y: b.y, vx: b.vx, vy: b.vy }); if (i % 6 === 0) Net.unpack(g, JSON.parse(JSON.stringify(Net.pack(w, [0, 5]))), 1, game); if (i > 60) far = Math.max(far, hyp(a.x - b.x, a.y - b.y)); }
+  assert(far < 200, 'a guest on a slow connection drifted ' + far); assert(low <= g.ph + 61, 'a guest falls out of the world'); console.log('a guest on a very slow connection stays with the host'); }
+
 // ---- up to six players ----
 assert.strictEqual(MAXP, 6);
 for (const [mode, ids] of [['survival', ARENAS.map(a => a[0])], ['duel', ARENAS.map(a => a[0])], ['rush', COURSES.map((_, i) => 'course' + i)]]) for (const id of ids) {

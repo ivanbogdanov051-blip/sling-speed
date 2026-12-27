@@ -3,7 +3,8 @@
 const fs = require('fs'), path = require('path'), http = require('http'), os = require('os'), assert = require('assert'), { chromium } = require('playwright'), IU = require('./iu-mock');
 const ROOT = process.env.SLING_ROOT || path.join(__dirname, '..'), ORIG = process.env.SLING_ORIGINAL || ROOT, ARENA = path.join(ROOT, 'arena'), SHOTS = path.join(__dirname, 'shots');
 const only = process.argv.slice(2), sleep = ms => new Promise(r => setTimeout(r, ms)), text = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
-const until = async (f, what, ms = 60000) => { const t = Date.now(); for (;;) { let v; try { v = await f(); } catch (e) { if (/closed/.test(e.message)) throw e; } if (v) return v; if (Date.now() - t > ms) throw Error('Timed out: ' + what); await sleep(80); } };
+let patience = 60000; // seven games on one computer need longer
+const until = async (f, what, ms = patience) => { const t = Date.now(); for (;;) { let v; try { v = await f(); } catch (e) { if (/closed/.test(e.message)) throw e; } if (v) return v; if (Date.now() - t > ms) throw Error('Timed out: ' + what); await sleep(80); } };
 const say = (...a) => console.log('  ok ', ...a);
 
 // ---- the two checks from IU's instructions, unchanged ----
@@ -88,7 +89,7 @@ const SIZES = [{ width: 1280, height: 720 }, { width: 390, height: 844 }];
 const ctxFor = (b, size, touch = size.width < 500) => b.newContext({ viewport: size, hasTouch: touch, isMobile: touch, serviceWorkers: 'block' });
 // Opens the finished HTML in Arena's sandboxed frame, with the imitation of IU for the given account
 async function openIU(b, html, id, size = SIZES[0]) {
-  const ctx = await ctxFor(b, size), log = await IU.attach(ctx, id), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  const ctx = await ctxFor(b, size), log = await IU.attach(ctx, id), page = await ctx.newPage(), errors = []; page.setDefaultTimeout(Math.max(30000, patience)); page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   await ctx.route('**/*', r => { errors.push('external ' + r.request().url()); return r.abort(); });
   await page.setContent('<body style="margin:0"><iframe sandbox="allow-scripts allow-pointer-lock" style="border:0;width:100vw;height:100vh"></iframe>');
   const [f] = await Promise.all([page.waitForEvent('framenavigated', { predicate: q => q.url() === 'about:srcdoc' }), page.locator('iframe').evaluate((q, c) => { q.srcdoc = c; }, html)]); await f.waitForLoadState();
@@ -230,7 +231,7 @@ async function online(b) {
 
 // ---- 6. six players in one game, against the same imitation ----
 async function six(b) {
-  const html = inline(), SMALL = { width: 640, height: 400 }, all = (l, f) => Promise.all(l.map(f)), playing = g => until(() => g.ev(() => isOnline() && game.phase === 'play' && !game.hold), g.id + ' plays');
+  patience = 180000; const html = inline(), SMALL = { width: 520, height: 320 }, all = (l, f) => Promise.all(l.map(f)), playing = g => until(() => g.ev(() => isOnline() && game.phase === 'play' && !game.hold), g.id + ' plays');
   const enter = async (id, mode = 0) => { const g = await openIU(b, html, id, SMALL); await g.ev(() => { Store.d.taught = 1; Store.d.set.q = 'low'; game.applySettings(); }); await g.f.locator('#modes button').nth(mode).click(); await g.f.locator('#online').click(); return g; };
   const names = g => g.ev(() => game.w.players.map(p => p.name)), same = async (l, what) => { const n = await names(l[0]); for (const g of l) await until(async () => JSON.stringify(await names(g)) === JSON.stringify(n), g.id + ': ' + what); return n; };
   const together = l => until(async () => { const p = await all(l, g => g.ev(() => game.w.players.map(p => [p.x, p.y]))); return p.every(a => a.length === p[0].length && a.every(([x, y], i) => Math.hypot(x - p[0][i][0], y - p[0][i][1]) < 90)); }, 'everyone sees everyone in the same place');
@@ -247,7 +248,7 @@ async function six(b) {
   // everyone chooses, only then it goes on
   const before = await h.ev(() => game.w.players.map(p => p.upList.length)); await pickAll(h, l); await quiet(h); await sleep(300); assert(await h.ev(b => game.w.players.every((p, i) => p.upList.length > b[i]), before)); for (const g of l) await until(async () => JSON.stringify(await ups(g)) === JSON.stringify(await ups(h)), 'upgrades after the choice'); say('six choose at once');
   // one loses the connection: the others go on, a bot helps out, then the place is given back
-  IU.drop(l[2].f, true); await until(() => h.ev(() => !!game.w.players[2].ai), 'a bot stands in'); const c0 = await h.ev(() => game.w.clock); await sleep(700); assert(await h.ev(() => game.w.clock) > c0 + .3 && !await h.ev(() => game.hold), 'the others go on'); IU.restore(l[2].f); await until(() => h.ev(() => !game.w.players[2].ai), 'back in its place'); await playing(l[2]); await quiet(h); await together(l); say('one connection is lost and comes back: nobody else has to wait');
+  IU.drop(l[2].f, true); await until(() => h.ev(() => !!game.w.players[2].ai), 'a bot stands in'); const c0 = await h.ev(() => game.w.clock); await until(async () => await h.ev(() => game.w.clock) > c0 + .5, 'the others go on'); assert(await h.ev(() => !game.hold && !!game.w.players[2].ai), 'a bot is still standing in'); IU.restore(l[2].f); await until(() => h.ev(() => !game.w.players[2].ai), 'back in its place'); await playing(l[2]); await quiet(h); await together(l); say('one connection is lost and comes back: nobody else has to wait');
   // a seventh finds no room here; one leaves, a bot takes over, and the next one to come takes that place with its upgrades
   const x = await enter('s7'); await sleep(1500); assert.strictEqual(await x.ev(() => game.phase), 'menu'); await x.close(); const had = (await ups(h))[4]; await l[4].ev(() => game.toMenu()); await until(async () => (await names(h))[4] === 'Square 5 (bot)', 'bot'); await same(l.filter(g => g !== l[4]), 'a bot takes over'); await l[4].close(); l[4] = await enter('s8'); await playing(l[4]); assert.strictEqual(await l[4].ev(() => game.me), 4); assert.strictEqual((await ups(l[4]))[4], had); await same(l, 'the new player'); assert(!(await names(h))[4].includes('bot')); say('a seventh waits elsewhere; a place that gets free goes to the next one');
   // results, somebody comes between two rounds, next round

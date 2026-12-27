@@ -59,7 +59,9 @@ const Net = {
       if (!own) { p.cx = a[2]; p.cy = a[3]; return; }
       if (wasDead || srv.dead) { game.hist.length = 0; return; }
       // Reconcile: compare with where we predicted we would be at the acknowledged input
-      const h = game.hist, k = h.findIndex(q => q.n === ack); if (k < 0) return;
+      const h = game.hist, k = h.findIndex(q => q.n === ack);
+      // The host's answer is older than what we remember, on a very slow connection: take its word if we have drifted far apart
+      if (k < 0) { if (h.length > 30 && ack < h[0].n && hyp(srv.x - p.x, srv.y - p.y) > 190) { p.x = srv.x; p.y = srv.y; p.vx = srv.vx; p.vy = srv.vy; h.length = 0; } return; }
       const ex = srv.x - h[k].x, ey = srv.y - h[k].y, evx = srv.vx - h[k].vx, evy = srv.vy - h[k].vy, far = hyp(ex, ey) > 190;
       let g = far ? 1 : hyp(ex, ey) < 3 ? 0 : .22; const gv = far || hyp(evx, evy) > 240 ? 1 : .12;
       // A wall in between, for example you are under a platform and really stand on it: after a few tries jump to the right place

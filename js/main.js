@@ -264,7 +264,7 @@ const game = {
   sendSnap(d) { this.snapT -= d; if (this.snapT > 0 || Net.busy()) return; const acks = this.w.players.map(() => 0); for (const f of this.party) if (f.i > 0) acks[f.i] = f.ack; const n = this.party.length, m = Net.pack(this.w, acks); m.nu = this.nextUp; m.ac = this.acts; this.snapT = Math.max(Plat.rate * (n > 3 ? 1.5 : n > 2 ? 1.25 : 1), Net.sendSnap(m, this.netFx, this.netT) / 8e4 * (Plat.rate > .04)); /* where the rate is limited, big scenes are sent less often. With many guests each gets fewer, to spare the host's upload */ this.netFx = []; this.netT = []; },
   guestStep(d) {
     const w = this.w, p = w.players[this.me]; this.seq++; w.actor = this.me; const n = Math.max(1, Math.ceil(d / .0105)); for (let i = 0; i < n; i++) { w.step(d / n); if (!p.dead) w.stepPlayer(p, d / n, d / n); } w.clock += d;
-    const q = w.fxq; w.fxq = []; runFx(q.filter(f => PRED_FX.has(f[0]))); w.tileq = []; Net.coast(w, d, this.me); this.hist.push({ n: this.seq, x: p.x, y: p.y, vx: p.vx, vy: p.vy }); if (this.hist.length > 240) this.hist.shift();
+    const q = w.fxq; w.fxq = []; runFx(q.filter(f => PRED_FX.has(f[0]))); w.tileq = []; Net.coast(w, d, this.me); this.hist.push({ n: this.seq, x: p.x, y: p.y, vx: p.vx, vy: p.vy }); if (this.hist.length > 600) this.hist.shift();
     this.inT -= d; if (this.inT <= 0 || this.evq.length) { this.inT = Plat.inRate; Net.send({ k: 'i', n: this.seq, ch: p.ch ? 1 : 0, ax: r2(p.ax), ay: r2(p.ay), pw: r2(p.pw), cx: Math.round(p.cx), cy: Math.round(p.cy), ev: this.evq }); this.evq = []; }
   },
 };
