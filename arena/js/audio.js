@@ -52,6 +52,8 @@ const Snd = {
     reform: (s, v) => { for (let i = 0; i < 6; i++) s.tone('square', 400 + i * 160, 600 + i * 160, .035, .1 * v, i * .04); },
     shoot: (s, v, p) => { s.tone('triangle', 720 * p, 280, .1, .24 * v); s.noise(.07, 'highpass', 2200, 1200, .15 * v); },
     pew: (s, v, p) => s.tone('square', 1080 * p, 380, .07, .09 * v),
+    smash: (s, v, p) => { s.noise(.34, 'lowpass', 1900 * p, 140, .75 * v); s.tone('sine', 105 * p, 34, .3, .5 * v); for (let i = 0; i < 4; i++) s.noise(.06, 'bandpass', rand(500, 1500), 300, .26 * v, 2, .08 + i * .06 + rand(.03)); },
+    crate: (s, v, p) => { s.noise(.12, 'bandpass', 1300 * p, 420, .6 * v, 1.4); s.tone('square', 300 * p, 90, .09, .18 * v); for (let i = 0; i < 3; i++) s.tone('triangle', rand(500, 900) * p, 260, .04, .14 * v, .05 + i * .04); },
     crack: (s, v) => s.noise(.12, 'bandpass', 1900, 600, .3 * v, 2),
     clang: (s, v) => { [840, 1270, 2140].forEach(f => s.tone('square', f, f * .97, .24, .1 * v)); },
     tele: (s, v) => { s.tone('sine', 1500, 270, .22, .24 * v); s.noise(.2, 'bandpass', 3200, 700, .2 * v); },

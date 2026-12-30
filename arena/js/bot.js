@@ -6,7 +6,7 @@ class Bot {
     this.err = [.2, .08, .02][level]; this.wait = [.75, .34, .12][level]; this.react = [.35, .72, .94][level];
   }
   goal(w) {
-    const p = this.p;
+    const p = this.p, out = this.wayOut(w); if (out) return out;
     if (w.mode === 'rush') return { x: w.map.goal.x, y: w.map.goal.y, rush: 1 };
     const down = w.players.find(q => q.down && q.team === p.team && q !== p);
     if (down) return { x: down.x, y: down.y, vx: 0, vy: 0, soft: 1 };
@@ -17,6 +17,16 @@ class Bot {
     const k = w.picks[0]; if (k) return { x: k.x, y: k.y, vx: 0, vy: 0, soft: 1 };
     const f = w.players.find(q => q !== p && !q.dead);
     return f ? { x: f.x, y: f.y - 60, vx: 0, vy: 0, soft: 1 } : { x: w.pw / 2, y: w.ph / 2, vx: 0, vy: 0, soft: 1 };
+  }
+  // Inside a hole that somebody broke into the ground: the next corner on the way to open air
+  wayOut(w) {
+    const at = (x, y) => y * w.w + x, a = at(Math.floor(this.p.x / T), Math.floor(this.p.y / T)); if (!w.broke.has(a) || !isSolid(w.map.tiles[a])) return null;
+    const from = new Map([[a, -1]]), l = [a];
+    for (let n = 0; n < l.length; n++) {
+      const i = l[n]; if (!isSolid(w.map.tiles[i])) { const way = []; for (let q = i; q !== -1; q = from.get(q)) way.push(q); const q = way[Math.max(0, way.length - 4)]; return { x: (q % w.w + .5) * T, y: (((q / w.w) | 0) + .5) * T, vx: 0, vy: 0, soft: 1 }; }
+      for (const q of [i - w.w, i - 1, i + 1, i + w.w]) if (!from.has(q) && q >= 0 && q < w.tiles.length && !isSolid(w.tiles[q])) { from.set(q, i); l.push(q); }
+    }
+    return null;
   }
   score(w, ax, ay, v, g) {
     const p = this.p, dt = 1 / 45, s = p.s - 2;

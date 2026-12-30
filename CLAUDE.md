@@ -20,6 +20,14 @@ A 2D sling platformer in plain JavaScript (classic scripts, no framework, no bun
 - When the format of saved progress changes, raise `v` in `js/arena.js` and keep reading the old one.
 - IU's requirements: https://iuarena.org/students/studio/guide/v1/ru.md (last compared with version `666fc50923491973`). Read it again before every update.
 
+## Enemies and destruction
+
+- Enemies: `js/foes.js` and `js/foes2.js` (rules), `js/foeart.js` and `js/foeart2.js` (drawings). A new enemy needs an entry in `ENEMY`, `FOE_AI`, `SPAWN` and a drawing.
+- `js/havoc.js`: blocks that break and grow back, crates and barrels (`w.props`), elites, hordes. `World.firm` lists what must never break.
+- Change a block only with `World.put` or `setT`, so that the picture (`w.dirty`) is repainted. `w.map.tiles` is the original and never changes.
+- Block messages to guests are `[index, tile]`. Codes below zero: -1 crumbling, -2 and -3 cracks, -4 cracks gone.
+- `w.props` is separate from `w.enemies`: nothing aims at things. Hits that should reach them use `foesP`.
+
 ## Publishing
 
 1. `npm install` once, and `npx playwright install chromium` if the browser is missing.

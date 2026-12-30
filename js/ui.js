@@ -21,7 +21,7 @@ const ICONS = {
 function icon(n) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', ICONS[n] || ARSENAL[n]?.ic || ICONS.gear); s.append(p); return s; }
 
 const MODES = {
-  survival: ['Survival', 'Zombies, skeletons and beasts never stop. Every kill speeds up your next upgrade.'],
+  survival: ['Survival', 'Zombies, skeletons and beasts never stop. Machines tear up the map. Every kill speeds up your next upgrade.'],
   rush: ['Rush', 'Race a trap course to the golden portal.'],
   duel: ['Duel', 'First to 5 knockouts wins.'],
 };
@@ -75,6 +75,9 @@ const UI = {
       tip('Skeletons', 'They fall into a pile and rebuild themselves. Smash the pile before it gets up. Hit knights from behind, from above, or overcharged.'),
       tip('Beasts and spirits', 'Slimes split in two, bats dive, wraiths pass through walls, balloons drop bombs. A power-up with teeth is a mimic.'),
       tip('Watch out for', 'Snipers: when the red line stops moving, move. Thieves run off with power-ups until you catch them. Priests put skeletons back together, so go for them first.'),
+      tip('Machines', 'Some drive or shoot straight through walls. A blue diamond protects everyone near it, so destroy that one first. A red ring on the ground is where a shell will land.'),
+      tip('Elites', 'Enemies with a name and a ring around them are tougher and have one extra trick. They always drop a power-up and count for 10 seconds.'),
+      tip('Break things', 'Overcharged slings and explosions smash walls, floors and even saws and lasers. The map repairs itself after a while. Fling yourself at crates, barrels, gas tanks and TNT: what you blow up only hurts enemies. Crates and safes can hold power-ups.'),
       tip('Upgrades', 'You choose 1 of 5 after a minute at the latest. Every enemy you destroy takes 5 seconds off the wait. Many upgrades unlock their own upgrades: Third Sling can lead to Dash Protocol, and that to Phantom Dash. Owning two matching upgrades can unlock a Fusion.'),
       tip('Health', 'You slowly heal all the time.'),
       tip('Online', 'Press Play online and you are matched with others in the same mode. Up to 6 can play together. The game starts as soon as there are two of you, the rest join while you play. ' + Plat.friendTip),

@@ -1,6 +1,6 @@
 'use strict';
 const PRED_FX = new Set(['sling', 'dash', 'full', 'empty', 'bounce', 'land', 'sonic', 'pad', 'portal', 'splash']);
-const KOS = 5, UP_EVERY = 60, UP_GAP = 8, PICK_TIME = 25; // UP_GAP: shortest time between two choices, however fast you kill. Longer with more than two players, who kill faster
+const KOS = 5, UP_EVERY = 60, UP_GAP = 12, PICK_TIME = 25; // UP_GAP: shortest time between two choices, however fast you kill. Longer with more than two players, who kill faster
 const isOnline = () => game.role === 'host' || game.role === 'guest';
 
 const game = {
@@ -127,7 +127,7 @@ const game = {
   seat(i, o) {
     const w = this.w; let p = w.players[i]; if (!p) { if (i !== w.players.length || i >= MAXP) return; p = w.addPlayer(makePlayer(i, { team: w.mode === 'duel' ? i : 0 })); } p.name = o.bot ? String(o.name).slice(0, 20) : Plat.shown(String(o.name || 'Friend').slice(0, 16)); p.skin = SKINS[o.skin] ? o.skin : 1; p.cpu = !!o.bot;
   },
-  tiles(l) { const w = this.w; for (const [i, t] of l) { if (t === -1) w.crumbs.set(i, { t: 1, st: 0 }); else { w.tiles[i] = t; w.crumbs.delete(i); } } },
+  tiles(l) { const w = this.w; for (const [i, t] of l) { if (t === -1) w.crumbs.set(i, { t: 1, st: 0 }); else if (t === -4) w.chips.delete(i); else if (t < 0) w.chips.set(i, { l: -1 - t }); else { w.put(i, t); w.crumbs.delete(i); } } },
   onGuest(m) {
     this.quiet = 0; if (this.hold) { this.setHold(''); this.catchUp(); } if (m.k === 'ping') return;
     const w = this.w;
@@ -238,7 +238,7 @@ const game = {
     for (const f of this.party.slice()) if (f.i > 0) { f.quiet += d; if (f.quiet > Plat.holdAfter) this.missing(f); if (f.quiet > Plat.patience) this.friendLeft(f); }
   },
   sim(d, rdt) {
-    const w = this.w, n = Math.max(1, Math.ceil(d / (this.fps > 22 ? .0172 : .0105))); for (let i = 0; i < n; i++) { for (const p of w.players) if (p.ai) p.ai.think(w, d / n); w.step(d / n); }
+    const w = this.w, n = Math.max(1, Math.ceil(d / (this.fps > 22 ? .0172 : .0105))); w.calm = clamp(24 / this.fps, .6, 1); /* a device that cannot keep up gets fewer new enemies */ for (let i = 0; i < n; i++) { for (const p of w.players) if (p.ai) p.ai.think(w, d / n); w.step(d / n); }
     const q = w.fxq; w.fxq = []; runFx(q); if (this.role === 'host') { this.netFx = this.netFx.concat(q.map(f => [PRED_FX.has(f[0]) ? f.o : -1, ...f])).slice(-260); this.netT = this.netT.concat(w.tileq); } /* first the player who has already seen this effect on their own screen */ w.tileq = [];
   },
   play(d) {

@@ -6,7 +6,7 @@ function mk(mapId, mode, n = 1, o = {}) {
 }
 function run(w, secs, each) { for (let t = 0; t < secs; t += DT) { w.clock += DT; for (const p of w.players) if (p.ai) p.ai.think(w, DT); w.step(DT); w.fxq.length = 0; w.tileq.length = 0; if (each) each(t); check(w); } }
 function check(w) {
-  for (const l of [w.players, w.enemies, w.projs, w.zones, w.picks]) for (const e of l) if (!Number.isFinite(e.x + e.y + (e.hp || 0) + (e.vx || 0) + (e.vy || 0))) throw new Error('NaN in ' + (e.type || e.k || e.name) + ' ' + JSON.stringify({ ...e, src: 0, by: 0, own: 0, ai: 0 }).slice(0, 400));
+  for (const l of [w.players, w.enemies, w.props, w.projs, w.zones, w.picks]) for (const e of l) if (!Number.isFinite(e.x + e.y + (e.hp || 0) + (e.vx || 0) + (e.vy || 0))) throw new Error('NaN in ' + (e.type || e.k || e.name) + ' ' + JSON.stringify({ ...e, src: 0, by: 0, own: 0, ai: 0 }).slice(0, 400));
 }
 function withReqs(w, p, id) { for (const r of UP[id].req) withReqs(w, p, r); giveUpgrade(w, p, id); }
 
@@ -69,6 +69,7 @@ console.log(TOTAL + ' upgrades, all wired');
 // The 200 abilities of arsenal.js and the enemies of foes.js
 { const W = (...ups) => { // a closed room, 30 tiles wide
     const w = mk('temple', 'survival', 1, { spawnOff: true }), p = w.players[0]; p.ai = null; w.enemies = []; w.fallers = []; w.sawp = []; w.map = { ...w.map, saws: [], lasers: [], portals: [], pads: [], winds: [], pools: [] };
+    w.firm = () => true; // this room stays whole, breaking walls is tested further down
     for (let x = 4; x < 36; x++) for (let y = 6; y < 20; y++) w.setT(x, y, x === 4 || x === 35 || y === 6 || y === 19 ? SOLID : E);
     p.x = 14 * T; p.y = 19 * T - p.s - 1; p.vx = p.vy = 0; for (const u of ups) withReqs(w, p, u); p.inv = 0; p.cx = p.x + 260; p.cy = p.y - 10; w.step(DT); return [w, p]; };
   const go = (w, s, f) => { for (let i = 0; i < s / DT; i++) { w.step(DT); check(w); w.fxq.length = 0; if (f) f(i * DT); } }, ok = (c, n) => { if (!c) throw new Error('does not do what it says: ' + n); };
@@ -160,7 +161,7 @@ COURSES.forEach((c, i) => { const w = mk('course' + i, 'rush'), p = w.players[0]
   for (let i = 0; i < 300 * 90; i++) { const a = performance.now(); w.clock += DT; for (const p of w.players) { p.hp = Math.max(p.hp, 50); p.ai.think(w, DT); } w.step(DT); w.fxq.length = 0; w.tileq.length = 0; worst = Math.max(worst, performance.now() - a); if (w.clock > next) { next += 20; for (const p of w.players) giveUpgrade(w, p, pick(makeOffers(p, w.map.feat, 5))); } if (i % 90 === 0) check(w); }
   console.log('5 min co-op stress: avg', ((performance.now() - s) / 27000).toFixed(2), 'ms/step, worst', worst.toFixed(1), 'ms, enemies', w.enemies.length, 'kills', w.players.map(p => p.kills).join('+'), 'bosses', w.waveBoss); 
   Net.sent = []; const m = Net.pack(w, [0, 5]); console.log('snapshot bytes', JSON.stringify(m).length);
-  const g = new World(getMap('glacier'), { mode: 'survival', remote: true }); for (let i = 0; i < 2; i++) g.addPlayer(makePlayer(i)); const game = { hist: [], lastAct: 0 }; Net.unpack(g, JSON.parse(JSON.stringify(m)), 1, game); g.step(DT); g.stepPlayer(g.players[1], DT, DT); Net.coast(g, DT, 1); assert.strictEqual(g.enemies.length, Math.min(48, w.enemies.length)); console.log('guest unpack ok'); }
+  const g = new World(getMap('glacier'), { mode: 'survival', remote: true }); for (let i = 0; i < 2; i++) g.addPlayer(makePlayer(i)); const game = { hist: [], lastAct: 0 }; Net.unpack(g, JSON.parse(JSON.stringify(m)), 1, game); g.step(DT); g.stepPlayer(g.players[1], DT, DT); Net.coast(g, DT, 1); assert.strictEqual(g.enemies.length, Math.min(60, w.enemies.length)); console.log('guest unpack ok'); }
 // A guest that thinks it is under a platform while it really stands on it must end up on top
 { Net.sent = []; /* a new match, as in game.begin */ const mkw = o => { const w = new World(getMap('temple'), { mode: 'survival', ...o }); for (let i = 0; i < 2; i++) w.addPlayer(makePlayer(i)); for (let x = 5; x < 25; x++) for (let y = 5; y < 20; y++) w.setT(x, y, y === 12 || y === 19 ? SOLID : E); return w; };
   const w = mkw({}), g = mkw({ remote: true }), a = w.players[1], b = g.players[1], game = { hist: [], lastAct: 0, stuck: 0 }; a.x = b.x = 14 * T; a.y = 12 * T - a.s - .01; a.ground = true; b.y = 13 * T + b.s + 2; let i = 0;
@@ -192,4 +193,38 @@ for (const mode of ['survival', 'duel']) {
     for (const q of l) { Net.unpack(q.g, JSON.parse(m), q.me, q.game); for (const k of ['hp', 'maxhp', 'kos', 'score', 'dead', 'shN', 'kills']) w.players.forEach((p, i) => { if (Math.abs(num(p[k]) - num(q.g.players[i][k])) > .01) throw Error(mode + ' player ' + i + ' ' + k + ' ' + p[k] + ' ' + q.g.players[i][k]); }); }
   });
   console.log(`six players, ${mode}: ${((performance.now() - s) / 9000).toFixed(2)} ms a step with bots and two to three guests, snapshots ${Math.round(sum / (n / 5))} characters on average, ${most} at most, enemies ${w.enemies.length}, knockouts ${w.players.map(p => p.kos).join('-')}`);
+}
+
+// ---- destruction ----
+{ const ok = assert, W = (map = 'temple', mode = 'survival') => { const w = mk(map, mode, 1, { spawnOff: true }), p = w.players[0]; p.ai = null; w.enemies = []; w.props = []; w.foeC = null; return [w, p]; }, go = (w, s) => { for (let i = 0; i < s / DT; i++) w.step(DT); };
+  const free = w => { for (let y = 5; y < w.h - 5; y++) for (let x = 5; x < w.w - 5; x++) if (w.get(x, y) === SOLID && !w.firm(x, y)) return [x, y]; };
+  // Blocks crack, break and come back, wherever a map has some to break
+  for (const a of ARENAS) { const [w, p] = W(a[0]), q = free(w); ok(q, a[0] + ' has blocks that break'); const [x, y] = q, i = y * w.w + x; p.x = (x > w.w / 2 ? 4 : w.w - 4) * T;
+    w.wreck(x, y, 20); ok(w.get(x, y) === SOLID && w.chips.get(i).l > 0 && w.tileq.some(t => t[0] === i && t[1] < -1), 'cracks first'); ok.strictEqual(w.wreck(x, y, 60), 1); ok(!w.get(x, y) && w.dirty.has(i) && !w.chips.has(i), 'then breaks');
+    for (const e of [...Array(9)].map((_, k) => 5 + k)) w.quake(e * 200, 900, 300, 500); ok(w.broke.size <= MAX_BROKEN); w.clock = 0; p.inv = 1e9; go(w, 32); ok(!w.broke.size, a[0] + ' repairs itself'); w.map.tiles.forEach((t, k) => ok(t === CRUMBLE || t === TICE || w.tiles[k] === t, a[0] + ' looks as before')); }
+  // What must never break
+  for (const a of ARENAS.concat(COURSES.map((c, i) => ['course' + i]))) { const [w] = W(a[0], a[0].startsWith('course') ? 'rush' : 'survival'), m = w.map; for (let y = 0; y < w.h; y++) for (const x of [0, 1, w.w - 2, w.w - 1]) ok.strictEqual(w.wreck(x, y, 1e5), 0); for (const s of m.spawns.concat(m.checks)) for (let r = 0; r < 5; r++) ok.strictEqual(w.wreck(Math.floor(s.x / T), Math.floor(s.y / T) + r, 1e5), 0, a[0] + ' keeps its starting places'); }
+  // Nobody is walled in: a block waits while somebody stands there
+  { const [w, p] = W(), [x, y] = free(w), i = y * w.w + x; w.wreck(x, y, 1e3); w.stepPlayer = () => {}; p.x = x * T + 24; p.y = y * T + 24; p.inv = 1e9; go(w, 30); ok(!w.get(x, y) && w.broke.has(i), 'waits'); p.x += 900; p.y = 200; go(w, 2); ok(w.get(x, y) === SOLID, 'comes back'); }
+  { const [w, p] = W('course5', 'rush'), c = [[460, 28], [460, 29], [460, 30], [461, 30], [462, 30], [463, 30]]; for (const [x, y] of c) ok.strictEqual(w.wreck(x, y, 1e3), 1); w.stepPlayer = () => {}; p.inv = 1e9; p.x = 463 * T + 24; p.y = 30 * T + 24; go(w, 30); for (const [x, y] of c) ok(!w.get(x, y), 'the way out of a hole stays open'); p.x = 440 * T; p.y = 20 * T; go(w, 4); for (const [x, y] of c) ok(w.get(x, y), 'and closes afterwards'); }
+  // Bots find the way out of a hole
+  for (let r = 0; r < 4; r++) { const w = mk('course5', 'rush', 1, { spawnOff: true }), p = w.players[0]; for (const [x, y] of [[462, 28], [463, 28], [460, 29], [460, 30], [461, 30], [462, 30], [463, 30], [462, 29], [463, 29], [461, 29]]) w.wreck(x, y, 1e3); p.x = 462 * T + 24; p.y = 30 * T + 20; p.maxhp = p.hp = 1e6; let t = 0; for (; t < 40 && p.x < 470 * T; t++) run(w, 1); ok(t < 40, 'the bot leaves the hole'); }
+  // Things
+  const floor = (w, far) => w.map.floor.find(f => Math.abs(f[0] - far) < 900 && !w.hits(f[0], f[1] - 40, 38) && w.map.spawns.every(s => hyp(s.x - f[0], s.y - f[1]) > 300));
+  for (const k of PKEYS) { const [w, p] = W(), f = floor(w, w.pw / 2), e = w.addProp(k, f[0], f[1] - 40); p.x = 200; p.y = 200; p.hp = p.maxhp = 1e6; w.foeC = null; const z = w.addEnemy('walker', f[0] + 60, f[1] - 30); z.spawnT = 0; z.maxhp = z.hp = 5000; go(w, .4); ok(!e.dead, k + ' stands'); w.hurt(e, 1e3, p); go(w, 3); ok(e.dead && !w.props.includes(e), k + ' breaks'); if (['barrel', 'tnt'].includes(k)) ok(z.hp < 5000, k + ' hurts enemies'); }
+  { const [w, p] = W(), f = floor(w, w.pw / 2), e = w.addProp('barrel', f[0], f[1] - 21); w.step = World.prototype.step; p.x = f[0] + 90; p.y = f[1] - 30; p.inv = 0; p.maxhp = p.hp = 1e4; w.hurt(e, 1e3, p); const h = p.hp; for (let i = 0; i < 40; i++) { w.step(DT); } const z = p.hp; ok(z >= h - 1, 'your own barrel does not hurt you'); }
+  { const [w, p] = W(), f = floor(w, w.pw / 2), a = w.addProp('tnt', f[0], f[1] - 22), b = w.addProp('barrel', f[0] + 110, f[1] - 22); p.x = p.y = 200; p.inv = 1e9; w.hurt(a, 1e3, p); go(w, 2.5); ok(a.dead && b.dead, 'one explosion sets off the next'); }
+  // Saws and lasers stop for a while
+  { const [w, p] = W('factory'); p.inv = 1e9; go(w, .1); const s = w.sawp[0]; w.quake(s.x, s.y, 90, 60); ok(w.sawOff[0] > 0); w.step(DT); ok(w.sawp[0].x < -1e4, 'the saw is gone'); go(w, 26); ok(w.sawp[0].x > 0 && !(w.sawOff[0] > 0), 'the saw is back'); }
+  // Elites and hordes
+  for (let k = 1; k < ELITES.length; k++) for (const t of ['walker', 'archer', 'bat', 'golem']) { const [w, p] = W(), f = floor(w, w.pw / 2), e = w.promote(w.addEnemy(t, f[0], f[1] - 60), k), h = ENEMY[t].hp; p.x = f[0] - 300; p.y = f[1] - 100; p.hp = p.maxhp = 1e6; ok(e.el === k && e.maxhp > h, ELITES[k][0]); go(w, 2); e.gd = 0; w.hurt(e, 1e6, p, { kill: 1 }); ok(e.dead, ELITES[k][0] + ' dies'); go(w, 1); check(w); }
+  for (const h of HORDES) { const w = mk('grave', 'survival', 1), p = w.players[0]; p.ai = null; w.spawnT = 1e9; w.enemies = []; w.clock = h[1] * 60 + 1; w.waveBoss = 99; let n = 0, tries = 0; while (w.lastWave !== h && tries++ < 400) { w.wave = null; w.hordeT = 0; w.lastWave = null; w.horde(DT, h[1] + .01, w.players, 1, false); } ok(w.lastWave === h, h[0] + ' comes'); const add = w.addEnemy; w.addEnemy = function (...a) { n++; return add.apply(this, a); }; for (let i = 0; i < 90 * 9; i++) { p.inv = 1; p.hp = p.maxhp; w.step(DT); } ok(n >= 5, h[0] + ' ' + n); check(w); }
+  // Every guest sees the same ground, things, elites and broken traps
+  { const w = mk('factory', 'survival', 2), g = new World(getMap('factory'), { mode: 'survival', remote: true }), game = { hist: [], lastAct: 0 }; for (let i = 0; i < 2; i++) g.addPlayer(makePlayer(i)); Net.sent = []; for (const p of w.players) p.maxhp = p.hp = 1e6; w.clock = 200; let n = 0, boom = 0; const J = o => JSON.parse(JSON.stringify(o)), same = () => { for (const e of w.props) { const q = g.props.find(q => q.id === e.id); ok(q && q.type === e.type && hyp(q.tx - e.x, q.ty - e.y) < 2, 'the guest has the same things in the same places'); } ok.strictEqual(g.props.length, w.props.length); w.sawOff.forEach((t, i) => ok.strictEqual(g.sawOff[i] > 0, t > 0)); w.enemies.slice(0, 60).forEach(e => ok.strictEqual(g.enemies.find(q => q.id === e.id).el | 0, e.el | 0)); };
+    for (let i = 0; i < 90 * 60; i++) { w.clock += DT; for (const p of w.players) p.ai.think(w, DT); if (i % 200 === 0) { const p = w.players[0]; w.blast(p.x + rand(-300, 300), p.y + rand(-200, 200), 200, 80, p); boom++; } w.step(DT); w.fxq.length = 0;
+      for (const [k, t] of w.tileq) { if (t === -1) g.crumbs.set(k, { t: 1, st: 0 }); else if (t === -4) g.chips.delete(k); else if (t < 0) g.chips.set(k, { l: -1 - t }); else { g.put(k, t); g.crumbs.delete(k); } } w.tileq.length = 0;
+      if (i % 5 === 0) { Net.unpack(g, J(Net.pack(w, [0, 0])), 1, game); if (i % 450 === 0) { same(); w.tiles.forEach((t, k) => { if (t !== g.tiles[k]) throw Error('ground differs at ' + k + ': ' + t + ' ' + g.tiles[k]); }); n++; } } }
+    // Somebody who joins now gets everything at once
+    const l = new World(getMap('factory'), { mode: 'survival', remote: true }); for (let i = 0; i < 2; i++) l.addPlayer(makePlayer(i)); Net.sent = []; Net.unpack(l, J(Net.pack(w, [0, 0])), 1, { hist: [], lastAct: 0 }); ok.strictEqual(l.props.length, w.props.length); const at = Net.allTiles(w, 'factory'); w.chips.forEach((c, k) => { if (c.l) ok(at.some(t => t[0] === k && t[1] === -1 - c.l)); }); console.log(`destruction: guest matched the host ${n} times, ${w.broke.size} blocks broken, ${w.props.length} things`); }
+  console.log('blocks, things, traps, elites and hordes behave');
 }

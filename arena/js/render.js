@@ -93,7 +93,7 @@ class Renderer {
     this.dpr = d; this.cv.width = Math.round(this.W * d); this.cv.height = Math.round(this.H * d); const small = Math.min(this.W, this.H) < 560; this.small = small; // phones: never let the square get too tiny to follow
     this.base = Math.max(Math.sqrt(this.W * this.H / (1640 * 922)) * (small && this.W > this.H ? 1.1 : 1), small ? .45 : 0); this.vig = null; this.bk = null;
   }
-  setWorld(w) { this.w = w; this.th = THEMES[w.map.theme]; this.chunks = new Map(); this.vis.clear(); this.layers = this.makeLayers(this.th, w.map.theme); this.bk = null; this.sprites = new Map(); this.lead = [0, 0]; this.job = null; this.pools = w.map.pools.map(p => { const n = Math.max(2, Math.ceil(p.w / 14) + 1); return { ...p, n, sh: new Float32Array(n), sv: new Float32Array(n) }; }); this.snow = []; for (let i = 0; i < 130; i++) this.snow.push([rand(), rand(), rand(.3, 1), rand(TAU)]); const f = w.players[Fx.me || 0] || w.players[0]; if (f) { this.cam.x = f.x; this.cam.y = f.y; } }
+  setWorld(w) { this.w = w; w.dirty.clear(); this.th = Fx.th = THEMES[w.map.theme]; this.chunks = new Map(); this.vis.clear(); this.layers = this.makeLayers(this.th, w.map.theme); this.bk = null; this.sprites = new Map(); this.lead = [0, 0]; this.job = null; this.pools = w.map.pools.map(p => { const n = Math.max(2, Math.ceil(p.w / 14) + 1); return { ...p, n, sh: new Float32Array(n), sv: new Float32Array(n) }; }); this.snow = []; for (let i = 0; i < 130; i++) this.snow.push([rand(), rand(), rand(.3, 1), rand(TAU)]); const f = w.players[Fx.me || 0] || w.players[0]; if (f) { this.cam.x = f.x; this.cam.y = f.y; } }
 
   // ---- backdrop ----
   makeLayers(th, seedName) {
@@ -179,14 +179,19 @@ class Renderer {
   }
   * paint(cx, cy) {
     const key = cx + ',' + cy; if (this.chunks.size > 40) this.chunks.delete(this.chunks.keys().next().value);
-    const k = mkCanvas(CH, CH), c = k.getContext('2d'), m = this.w.map, th = this.th, n = CH / T; k.any = false;
-    c.translate(-cx * CH, -cy * CH);
-    const S = (x, y) => { if (y < 0 || x < 0 || x >= m.w) return true; if (y >= m.h) return !m.openBottom; const t = m.get(x, y); return t === SOLID || t === ICE || t === RUBBER; };
+    const n = CH / T, k = mkCanvas(CH, CH), c = k.getContext('2d'); k.any = false; c.translate(-cx * CH, -cy * CH);
+    yield* this.blocks(c, k, cx * n - 1, cy * n - 1, cx * n + n, cy * n + n);
+    if (!k.any) k.width = k.height = 1; // empty sky: nothing to keep or draw
+    this.chunks.set(key, k);
+  }
+  // Paints the blocks from x0,y0 to x1,y1 as they are now, including what has been destroyed
+  * blocks(c, k, x0, y0, x1, y1) {
+    const w = this.w, m = w.map, th = this.th;
+    const S = (x, y) => { if (y < 0 || x < 0 || x >= m.w) return true; if (y >= m.h) return !m.openBottom; const t = w.get(x, y); return t === SOLID || t === ICE || t === RUBBER; };
     const bg = linG(c, 0, 0, 0, m.h * T, th.tile[0], th.tile[1]), ice = linG(c, 0, 0, 0, m.h * T, '#c9f4ff', '#5fb4e6');
-    const x0 = cx * n - 1, y0 = cy * n - 1;
-    for (let y = y0; y < y0 + n + 2; y++) for (let x = x0; x < x0 + n + 2; x++) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       if (x === x0 || x === x0 + 9) yield;
-      const t = m.get(x, y), X = x * T, Y = y * T; if (!t || isLiquid(t) || t === CRUMBLE) continue; k.any = true;
+      const t = w.get(x, y), X = x * T, Y = y * T; if (!t || isLiquid(t) || t === CRUMBLE || t === TICE) continue; k.any = true;
       if (t === SOLID || t === ICE || t === RUBBER) {
         const u = !S(x, y - 1), dn = !S(x, y + 1), l = !S(x - 1, y), r = !S(x + 1, y), R = 11;
         c.beginPath(); c.roundRect(X, Y, T, T, [u && l ? R : 0, u && r ? R : 0, dn && r ? R : 0, dn && l ? R : 0]); c.fillStyle = t === ICE ? ice : t === RUBBER ? linG(c, X, Y, X + T, Y + T, '#ff9ad8', '#b02a8f') : bg; c.fill(); const cl = t !== SOLID || (u || dn) && (l || r); if (cl) { c.save(); c.clip(); } // only rounded corners need clipping
@@ -202,7 +207,7 @@ class Renderer {
         if (dn) { c.fillStyle = linG(c, 0, Y + T - 16, 0, Y + T, 'rgba(0,0,0,0)', 'rgba(5,2,20,.42)'); c.fillRect(X, Y + T - 16, T, 16); }
         if (cl) c.restore();
       } else if (t === PLAT) {
-        const l = m.get(x - 1, y) !== PLAT, r = m.get(x + 1, y) !== PLAT; c.fillStyle = linG(c, 0, Y, 0, Y + 15, mix(th.rim, th.tile[0], .35), th.tile[1]); c.beginPath(); c.roundRect(X, Y, T, 13, [l ? 6 : 0, r ? 6 : 0, r ? 6 : 0, l ? 6 : 0]); c.fill(); c.fillStyle = th.rim; c.fillRect(X + (l ? 4 : 0), Y, T - (l ? 4 : 0) - (r ? 4 : 0), 3); c.fillStyle = rgba(th.tile[1], .8); c.fillRect(X + 20, Y + 13, 7, 7);
+        const l = w.get(x - 1, y) !== PLAT, r = w.get(x + 1, y) !== PLAT; c.fillStyle = linG(c, 0, Y, 0, Y + 15, mix(th.rim, th.tile[0], .35), th.tile[1]); c.beginPath(); c.roundRect(X, Y, T, 13, [l ? 6 : 0, r ? 6 : 0, r ? 6 : 0, l ? 6 : 0]); c.fill(); c.fillStyle = th.rim; c.fillRect(X + (l ? 4 : 0), Y, T - (l ? 4 : 0) - (r ? 4 : 0), 3); c.fillStyle = rgba(th.tile[1], .8); c.fillRect(X + 20, Y + 13, 7, 7);
       } else if (isSpike(t)) {
         c.save(); c.translate(X + T / 2, Y + T / 2); c.rotate({ [SPU]: 0, [SPD]: Math.PI, [SPR]: Math.PI / 2, [SPL]: -Math.PI / 2 }[t]);
         for (let i = 0; i < 3; i++) { const q = -T / 2 + i * 16; c.fillStyle = linG(c, q, 0, q + 16, 0, '#ffffff', '#6f7796'); c.beginPath(); c.moveTo(q, T / 2 + 1); c.lineTo(q + 8, -T * (.12 + .1 * (i % 2))); c.lineTo(q + 16, T / 2 + 1); c.fill(); c.fillStyle = 'rgba(25,12,50,.35)'; c.beginPath(); c.moveTo(q + 8, T / 2 + 1); c.lineTo(q + 8, -T * (.12 + .1 * (i % 2))); c.lineTo(q + 16, T / 2 + 1); c.fill(); c.fillStyle = '#ff5d7a'; c.beginPath(); c.moveTo(q + 6, -T * .02); c.lineTo(q + 8, -T * (.12 + .1 * (i % 2))); c.lineTo(q + 10, -T * .02); c.fill(); }
@@ -210,17 +215,15 @@ class Renderer {
       }
     }
     // Snow caps, icicles and grass
-    for (let y = y0; y < y0 + n + 2; y++) for (let x = x0; x < x0 + n + 2; x++) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       if (x === x0) yield;
-      if (!S(x, y) || x < 0 || y < 0 || x >= m.w || m.get(x, y) === RUBBER) continue; const X = x * T, Y = y * T, up = m.get(x, y - 1), dnT = m.get(x, y + 1);
+      if (!S(x, y) || x < 0 || y < 0 || x >= m.w || w.get(x, y) === RUBBER) continue; const X = x * T, Y = y * T, up = w.get(x, y - 1), dnT = w.get(x, y + 1);
       if (!S(x, y - 1) && !isLiquid(up) && !isSpike(up)) {
         if (th.snow) { const l = !S(x - 1, y) || S(x - 1, y - 1), r = !S(x + 1, y) || S(x + 1, y - 1); c.fillStyle = linG(c, 0, Y - 8, 0, Y + 16, '#ffffff', '#cfe6fb'); c.beginPath(); c.moveTo(X - (l ? 4 : 0), Y + 3); c.quadraticCurveTo(X - (l ? 3 : 0), Y - 7, X + (l ? 8 : 0), Y - 7); c.lineTo(X + T - (r ? 8 : 0), Y - 7); c.quadraticCurveTo(X + T + (r ? 3 : 0), Y - 7, X + T + (r ? 4 : 0), Y + 3); for (let i = 3; i >= 0; i--) { const a = X + i * 12, q = 5 + hash(x * 4 + i, y) * 11; c.quadraticCurveTo(a + 12, Y + q, a + 6, Y + q); c.quadraticCurveTo(a, Y + q, a, Y + 4); } c.fill(); }
         else if (th.grass) { c.fillStyle = linG(c, 0, Y - 9, 0, Y + 12, mix(th.grass, '#ffffff', .35), mix(th.grass, '#0a2030', .3)); c.fillRect(X, Y - 2, T, 7); for (let i = 0; i < 7; i++) { const a = X + i * 7, q = 5 + hash(x * 7 + i, y) * 10; c.beginPath(); c.moveTo(a, Y); c.lineTo(a + 4 + hash(i, x) * 4, Y - q); c.lineTo(a + 7, Y); c.fill(); c.beginPath(); c.moveTo(a, Y + 4); c.lineTo(a + 3.5, Y + 5 + q * .7); c.lineTo(a + 7, Y + 4); c.fill(); } }
       }
       if (th.snow && !S(x, y + 1) && !dnT && hash(x, y + 9) > .45) for (let i = 0; i < 3; i++) { const q = 6 + hash(x * 3 + i, y) * 20, a = X + 5 + i * 15; c.fillStyle = linG(c, 0, Y + T, 0, Y + T + q, '#e9fbff', 'rgba(160,220,255,.35)'); c.beginPath(); c.moveTo(a, Y + T); c.lineTo(a + 4, Y + T + q); c.lineTo(a + 9, Y + T); c.fill(); }
     }
-    if (!k.any) k.width = k.height = 1; // empty sky: nothing to keep or draw
-    this.chunks.set(key, k);
   }
   drawPools(c, v, d) {
     for (const s of Fx.splashes) for (const p of this.pools) if (p.top && s[0] > p.x - 20 && s[0] < p.x + p.w + 20 && Math.abs(s[1] - p.y) < 90) { const i = clamp(Math.round((s[0] - p.x) / p.w * (p.n - 1)), 0, p.n - 1); for (let q = -2; q < 3; q++) if (p.sv[i + q] !== undefined) p.sv[i + q] += s[2] * .34 * (1 - Math.abs(q) * .3); }
@@ -291,6 +294,7 @@ class Renderer {
       const f = Math.min(1, z.life * 3, z.age * 6 + .2); c.save(); c.translate(z.x, z.y); c.globalAlpha = Math.max(0, f);
       switch (z.k) {
         case 'gad': drawGad(this, c, z, Math.max(0, f), t, d); break;
+        case 'mark': { const k = 1 - clamp(z.life / (z.max || 1), 0, 1), r = z.r; c.globalAlpha = .9; c.fillStyle = 'rgba(255,60,74,.16)'; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.fill(); c.strokeStyle = '#ff4d5e'; c.lineWidth = 3.5; c.setLineDash([18, 12]); c.lineDashOffset = -t * 50; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.stroke(); c.setLineDash([]); c.lineWidth = 3; c.beginPath(); c.arc(0, 0, r * (1.02 - k), 0, TAU); for (let i = 0; i < 4; i++) { const a = i / 4 * TAU; c.moveTo(Math.cos(a) * r * .7, Math.sin(a) * r * .7); c.lineTo(Math.cos(a) * r * 1.12, Math.sin(a) * r * 1.12); } c.stroke(); break; }
         case 'sight': c.globalAlpha = z.blue ? 1 : .55; c.strokeStyle = '#ff3b4a'; c.lineWidth = z.blue ? 4 : 1.6; if (!z.blue) c.setLineDash([16, 9]); c.beginPath(); c.moveTo(0, 0); c.lineTo(z.x2 - z.x, z.y2 - z.y); c.stroke(); c.setLineDash([]); c.globalCompositeOperation = 'lighter'; c.drawImage(glow('#ff3b4a'), z.x2 - z.x - 16, z.y2 - z.y - 16, 32, 32); break;
         case 'hole': { const r = z.r * (.94 + .06 * Math.sin(t * 9)); c.globalCompositeOperation = 'lighter'; c.globalAlpha = f * .55; c.drawImage(glow('#8a4dff'), -r, -r, r * 2, r * 2); c.globalAlpha = f; c.lineCap = 'round'; for (let i = 0; i < 7; i++) { c.strokeStyle = rgba(i % 2 ? '#d79bff' : '#7fd8ff', .5); c.lineWidth = 5 - i * .5; const q = r * (.9 - i * .115), a = -t * (3 + i) + i * 1.3; c.beginPath(); c.ellipse(0, 0, q, q * .9, a * .2, a, a + 2.1); c.stroke(); } c.globalCompositeOperation = 'source-over'; const g = c.createRadialGradient(0, 0, 8, 0, 0, 52); g.addColorStop(0, '#000000'); g.addColorStop(.78, '#0a0320'); g.addColorStop(1, 'rgba(180,120,255,0)'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 52, 0, TAU); c.fill(); if (chance(d * 45)) { const a = rand(TAU); Fx.add('line', z.x + Math.cos(a) * r, z.y + Math.sin(a) * r, -Math.cos(a) * r * 2.4, -Math.sin(a) * r * 2.4, .4, 6, '#d9b8ff', { dr: 0 }); } break; }
         case 'fire': c.globalCompositeOperation = 'lighter'; c.drawImage(glow(z.blue ? '#3d8bff' : '#ff6a2b'), -z.r * 1.25, -z.r * 1.05, z.r * 2.5, z.r * 1.7); if (chance(d * 26)) Fx.add('glow', z.x + rand(-z.r, z.r) * .8, z.y + 4, rand(-20, 20), rand(-230, -90), rand(.3, .6), rand(9, 20), z.blue ? pick(['#6fb7ff', '#c9e6ff']) : pick(['#ff8a3d', '#ffd166'])); break;
@@ -366,6 +370,12 @@ class Renderer {
         case 'bomb': c.rotate(t * 6); drawBomb(c, p.r + 1, t); break;
         case 'skull': G('#c06bff', 34); trail('#b45dff', 14); c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(-10, -11, 20, 18, 5); c.fill(); c.fillRect(-6, 5, 12, 6); c.fillStyle = '#4a1a7a'; c.fillRect(-7, -5, 5, 6); c.fillRect(2, -5, 5, 6); break;
         case 'bone': G('#ff9a8a', 24); c.rotate(t * 12); c.fillStyle = '#ffffff'; c.fillRect(-11, -3, 22, 6); for (const x of [-11, 11]) for (const y of [-4, 4]) { c.beginPath(); c.arc(x, y, 5, 0, TAU); c.fill(); } break;
+        case 'rock': c.rotate(t * 5 * (Math.sign(p.vx) || 1)); if (foe) G('#ff8a5e', p.r * 2); rock(c, p.r, p.id); if (chance(d * 30)) Fx.add('sq', p.x, p.y, rand(-40, 40), rand(-40, 40), .5, rand(3, 6), '#b8a890', { g: 700 }); break;
+        case 'shell': trail('#8a90a8', 10, .4); G('#ff5d5d', 28); c.rotate(a); c.fillStyle = linG(c, 0, -p.r, 0, p.r, '#dfe7f5', '#3a4566'); c.beginPath(); c.roundRect(-p.r * 1.2, -p.r * .8, p.r * 2.2, p.r * 1.6, [3, p.r * .8, p.r * .8, 3]); c.fill(); c.fillStyle = '#ff4d4d'; c.fillRect(-p.r * .5, -p.r * .8, p.r * .5, p.r * 1.6); break;
+        case 'web': c.rotate(t * 4); c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.beginPath(); for (let i = 0; i < 6; i++) { const q = i / 6 * TAU; c.moveTo(0, 0); c.lineTo(Math.cos(q) * p.r * 1.4, Math.sin(q) * p.r * 1.4); } for (const k of [.6, 1.15]) for (let i = 0; i <= 6; i++) { const q = i / 6 * TAU, x = Math.cos(q) * p.r * k, y = Math.sin(q) * p.r * k; i ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); break;
+        case 'flame': { const k = clamp(p.age / .5, 0, 1), r = p.r * (1 + k * 1.7); c.globalAlpha = 1 - k * .7; G(k < .35 ? '#fff1a8' : '#ff6a2b', r * 1.9); break; }
+        case 'orb': G('#c06bff', p.r * 2.8); disc2(c, 0, 0, p.r * .75, '#ffffff'); break;
+        case 'spine': c.rotate(a); c.fillStyle = linG(c, -14, 0, 14, 0, '#7a3fd0', '#ffffff'); c.beginPath(); c.moveTo(16, 0); c.lineTo(-12, -4.5); c.lineTo(-12, 4.5); c.fill(); break;
         case 'wave': G('#ffb45e', 60); c.fillStyle = linG(c, 0, -30, 0, 24, '#ffe0a3', '#c96a2b'); c.beginPath(); c.moveTo(-28, 24); c.quadraticCurveTo(0, -56, 28, 24); c.fill(); if (chance(d * 40)) Fx.burst(p.x, p.y + 20, 1, '#d8b48a', 260, { a: -Math.PI / 2, sp: .8, p: { g: 1200 } }); break;
         case 'missile': trail('#ff9a5e', p.r * 1.7, .35); G('#ffb45e', p.r * 2.6); c.rotate(a); c.fillStyle = linG(c, 0, -p.r, 0, p.r, '#ffffff', '#a55cff'); c.beginPath(); c.moveTo(p.r * 1.8, 0); c.quadraticCurveTo(p.r * .6, -p.r, -p.r, -p.r * .7); c.lineTo(-p.r, p.r * .7); c.quadraticCurveTo(p.r * .6, p.r, p.r * 1.8, 0); c.fill(); break;
         case 'disc': case 'boomer': trail('#ff8ad6', p.r * 1.2, .22); this.blade(c, p.r * 1.25, t * 22); break;
@@ -397,9 +407,10 @@ class Renderer {
       const st = e.st, up = e.spawnT > 0 ? clamp(e.spawnT / .8, 0, 1) : 0, tt = st.frz > 0 || (w.stopT > 0) ? e.id : t;
       c.save(); c.translate(e.x, e.y + up * e.s * 2);
       if (up && !ENEMY[e.type].fly) { c.beginPath(); c.rect(-200, -400, 400, 400 + e.s - up * e.s * 2 + 2); c.clip(); } else if (up) c.globalAlpha = 1 - up;
+      if (e.el) { const q = ELITES[e.el], r = e.s * (2.3 + .25 * Math.sin(t * 5 + e.id)); shine(c, q[1], 0, 0, r, .8); c.save(); c.rotate(t * .9); c.strokeStyle = q[1]; c.lineWidth = 2.5; c.setLineDash([e.s * .5, e.s * .32]); c.beginPath(); c.arc(0, 0, e.s * 1.62, 0, TAU); c.stroke(); c.setLineDash([]); c.restore(); this.label(c, 0, -e.s - 30, q[0], q[1]); }
       if (e.team !== -1) { c.globalCompositeOperation = 'lighter'; c.drawImage(glow('#5dffa0'), -e.s * 2.2, -e.s * 2.2, e.s * 4.4, e.s * 4.4); c.globalCompositeOperation = 'source-over'; }
       if (e.tele > 0) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = .7; c.drawImage(glow('#ff3b3b'), -e.s * 2, -e.s * 2, e.s * 4, e.s * 4); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
-      c.save(); if (e.lunge || hyp(e.vx, e.vy) > 700 && !(st.frz > 0)) c.rotate(clamp(e.vx / 2600, -.5, .5)); (e.fam === 's' ? drawSkeleton : e.fam === 'b' ? drawBeast : drawZombie)(c, e, tt); c.restore();
+      c.save(); if (e.lunge || hyp(e.vx, e.vy) > 700 && !(st.frz > 0)) c.rotate(clamp(e.vx / 2600, -.5, .5)); if (e.veil) c.globalAlpha *= .16; (DRAW2[e.type] || (e.fam === 's' ? drawSkeleton : e.fam === 'b' ? drawBeast : drawZombie))(c, e, tt, e.tele > 0 ? Math.min(1, e.tele * 3) : 0); c.restore();
       c.globalCompositeOperation = 'source-over';
       if (e.flash > 0) { c.globalAlpha = Math.min(1, e.flash * 7); c.fillStyle = '#ffffff'; c.beginPath(); c.roundRect(-e.s, -e.s, e.s * 2, e.s * 2, e.s * .2); c.fill(); c.globalAlpha = 1; }
       const S = e.s;
@@ -485,7 +496,7 @@ class Renderer {
     const back = () => { for (let y = Math.floor(v.y / CH); y <= Math.floor((v.y + vh) / CH); y++) for (let x = Math.floor(v.x / CH); x <= Math.floor((v.x + vw) / CH); x++) if (x >= 0 && y >= 0 && x * CH < w.pw && y * CH < w.ph) { const k = this.chunk(x, y); if (k.any) c.drawImage(k, x * CH, y * CH, CH + .6, CH + .6); } };
     // Darken outside the map edges
     c.fillStyle = this.th.tile[1]; if (v.x < 0) c.fillRect(v.x - 60, v.y - 60, -v.x + 60, vh + 120); if (v.x + vw > w.pw) c.fillRect(w.pw, v.y - 60, vw, vh + 120); if (v.y < 0) c.fillRect(v.x - 60, v.y - 60, vw + 120, -v.y + 60); if (v.y + vh > w.ph && !w.map.openBottom) c.fillRect(v.x - 60, w.ph, vw + 120, vh);
-    back(); this.drawTraps(c, v, d); this.drawZones(c, d); Fx.draw(c, false, v); for (const k of w.picks) this.pickup(c, k); this.drawEnemies(c, v, d); for (const p of w.players) this.drawPlayer(c, p, d); this.drawProjs(c, d); this.drawPools(c, v, d); if (w.players[me] && !o.menu) { this.drawAim(c, w.players[me]); if (o.aim) this.drawAbAim(c, w.players[me], o.aim); } Fx.draw(c, true, v);
+    this.mend(v); back(); this.drawChips(c, v); this.drawTraps(c, v, d); this.drawProps(c, v, d); this.drawZones(c, d); Fx.draw(c, false, v); for (const k of w.picks) this.pickup(c, k); this.drawEnemies(c, v, d); for (const p of w.players) this.drawPlayer(c, p, d); this.drawProjs(c, d); this.drawPools(c, v, d); if (w.players[me] && !o.menu) { this.drawAim(c, w.players[me]); if (o.aim) this.drawAbAim(c, w.players[me], o.aim); } Fx.draw(c, true, v);
     if (w.map.openBottom) { c.fillStyle = linG(c, 0, w.ph - 190, 0, w.ph + 60, rgba(this.th.sky[3], 0), rgba(this.th.sky[3], .9)); c.fillRect(v.x - 60, w.ph - 190, vw + 120, 420); }
     // Screen space
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); this.weather(c, d); const W = this.W, H = this.H;

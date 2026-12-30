@@ -87,7 +87,7 @@ const FXH = {
   },
   bones(x, y) { Fx.burst(x, y, 8, ZC.s, 340, { p: { g: 1400 } }); Fx.snd('bones', x, y, .8); },
   reform(x, y) { Fx.ring(x, y, 60, '#ffffff', .4, 5); Fx.burst(x, y, 8, '#d79bff', 200, { k: 'line' }); Fx.snd('reform', x, y, .7); },
-  rise(x, y, f) { if (f === 'p') { Fx.ring(x, y, 60, '#fff1a8', .5, 5); return; } Fx.burst(x, y, 12, f === 'z' ? ['#5b4a3a', '#7a6a4a', '#8ed15a'] : f === 'b' ? ['#ff9adf', '#b9a2ff', '#ffffff'] : ['#9d95b8', '#ffffff', '#5b4a6a'], 340, { a: -Math.PI / 2, sp: .7, p: { g: 1300 } }); Fx.snd('rise', x, y, .4); },
+  rise(x, y, f) { if (f === 'p') { Fx.ring(x, y, 60, '#fff1a8', .5, 5); return; } Fx.burst(x, y, 12, f === 'z' ? ['#5b4a3a', '#7a6a4a', '#8ed15a'] : f === 'b' ? ['#ff9adf', '#b9a2ff', '#ffffff'] : f === 'm' ? ['#ffb52e', '#c9d4e8', '#5f6f92'] : ['#9d95b8', '#ffffff', '#5b4a6a'], 340, { a: -Math.PI / 2, sp: .7, p: { g: 1300 } }); Fx.snd('rise', x, y, .4); },
   boom(x, y, r, c) {
     Fx.light(x, y, r * 1.5, c, .32); Fx.light(x, y, r * .8, '#ffffff', .14); Fx.ring(x, y, r, '#ffffff', .3, 14); Fx.ring(x, y, r * 1.2, c, .45, 9);
     Fx.burst(x, y, 10 + r * .07, [c, '#ffffff', '#ffe9b8'], r * 5.5, { k: 'line', l: .8 }); Fx.burst(x, y, 6 + r * .04, c, r * 3, { p: { g: 900 } }); Fx.burst(x, y, 6, '#564a6a', r * 1.3, { k: 'smoke', s: r * .09, l: 1.5 });
@@ -118,6 +118,16 @@ const FXH = {
   splash(x, y, t, v) { const c = LIQ[t] || LIQ[WATER], k = clamp(v / 1000, .3, 1.5); Fx.burst(x, y, 18 * k, c, 640 * k, { a: -Math.PI / 2, sp: .75, p: { g: 1500, dr: .8 } }); if (t !== WATER) Fx.light(x, y, 90 * k, c[1], .3); Fx.splashes.push([x, y, v]); Fx.snd(t === LAVA ? 'lava' : 'splash', x, y, .6 * k); },
   crack(x, y) { Fx.burst(x, y, 5, '#d8c4b0', 150, { s: .6, p: { g: 900 } }); Fx.snd('crack', x, y, .5); },
   break(x, y) { Fx.burst(x, y, 12, ['#d8c4b0', '#a08a84', '#ffffff'], 330, { s: 1.3, p: { g: 1500 } }); Fx.burst(x, y, 3, '#8a7f90', 90, { k: 'smoke', s: 6 }); Fx.snd('land', x, y, .5); },
+  // A piece of the map: chunks in the colours of the place
+  rubble(x, y, n, r) {
+    const th = Fx.th, c = th ? [th.tile[0], mix(th.tile[0], '#ffffff', .35), th.tile[1], th.rim] : ['#a08a84', '#ffffff'], k = Math.min(n, 12);
+    for (let i = 0; i < (6 + k * 5) * Fx.amount; i++) { const a = rand(TAU), q = rand(r * .7); Fx.add('sq', x + Math.cos(a) * q, y + Math.sin(a) * q, Math.cos(a) * rand(80, 420), Math.sin(a) * rand(80, 420) - rand(60, 420), rand(.7, 1.5), rand(6, 19), pick(c), { g: 1700, dr: .5 }); }
+    Fx.burst(x, y, 3 + k * .6, '#8a7f90', r * 1.6, { k: 'smoke', s: 7 + k * .5, l: 1.7 }); Fx.bump(.1 + k * .025, x, y); Fx.snd('smash', x, y, .5 + k * .045, 1.25 - k * .04);
+  },
+  scrap(x, y, k) { const c = [['#e8b070', '#9a5e2a', '#6a3a18'], ['#ff5d4a', '#8a1a22', '#ffffff'], ['#ff7a6a', '#c9223a', '#ffe9c2'], ['#6fd3ff', '#ffffff', '#1f5a9a'], ['#a5e63d', '#3f7a22', '#e6ff7a'], ['#ffb06a', '#8fa3c9', '#ffffff'], ['#ffffff', '#8a96b8', '#ffb52e'], ['#ffd166', '#d9a52e', '#8a96b8']][k] || ['#ffffff']; Fx.burst(x, y, 20, c, 560, { s: 1.5, l: 1.5, p: { g: 1500 } }); Fx.ring(x, y, 62, c[0], .25, 7); Fx.bump(.12, x, y); Fx.snd('crate', x, y, .8, k === 7 ? .6 : 1); },
+  fuse(x, y) { Fx.ring(x, y, 90, '#ff4d4d', .5, 6); Fx.burst(x, y, 12, ['#ffd166', '#ffffff'], 380, { k: 'line' }); Fx.snd('full', x, y, .8, .7); },
+  wrecked(x, y) { Fx.burst(x, y, 22, ['#ffffff', '#8c96b8', '#ffd98a'], 620, { s: 1.2, l: 1.3, p: { g: 1400 } }); Fx.light(x, y, 110, '#ffd98a', .3); Fx.text(x, y - 30, 'Knocked out', '#ffd98a', 17); Fx.snd('clang', x, y, 1, .7); },
+  horde(x, y, n) { Fx.bump(.5); Fx.snd('boss', Fx.cam.x, Fx.cam.y, .6, 1.4); if (Fx.onBoss) Fx.onBoss(String(n).slice(0, 40)); },
   regrow(x, y) { Fx.ring(x, y, 34, '#ffffff', .3, 3); },
   spark(x, y, c, n) { Fx.burst(x, y, n || 5, c, 320, { k: 'line', l: .6 }); },
   pop(x, y) { Fx.ring(x, y, 60, '#bfe6ff', .22, 5); Fx.burst(x, y, 9, '#e3f6ff', 320, { k: 'line' }); Fx.snd('pop', x, y, .8); },
